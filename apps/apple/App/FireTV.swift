@@ -1586,7 +1586,9 @@ private struct RemotePanel: View {
                         if showGuide {
                             VStack(spacing: 6) {
                                 header
-                                GuidePanel(guide: guide, tv: tv, send: send) { guideMode = .closed }
+                                GuidePanel(guide: guide, tv: tv, send: send, expanded: full, toggleSize: {
+                                    guideMode = full ? .split : .full
+                                }, close: { guideMode = .closed })
                             }
                         } else {
                             ScrollView {
@@ -1715,16 +1717,6 @@ private struct RemotePanel: View {
                 .foregroundStyle(tv.connected ? Color.white : .secondary)
             }
             Spacer()
-            if showGuide {
-                Button {
-                    guideMode = guideMode == .full ? .split : .full
-                } label: {
-                    Image(systemName: guideMode == .full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(guideMode == .full ? "リモコンを表示" : "番組表を全体表示")
-            }
             if !tv.connected {
                 if tv.busy || tv.searching {
                     Button("中止") { tv.stopManually() }.frame(minHeight: 44)
@@ -2335,10 +2327,10 @@ private final class GuideSource: NSObject, URLSessionTaskDelegate {
         do {
             let result = try await GuideSource.fetch()
             try Task.checkCancellation()
-            guard result.contains(where: { $0.live(at: .now) }) else {
+            guard StationSchedule.hasData(result, at: .now) else {
                 listings = []
                 updated = nil
-                error = "現在の番組情報がありません。時間をおいて更新してください。"
+                error = "これから24時間の番組情報がありません。時間をおいて更新してください。"
                 return
             }
             listings = result
@@ -2357,19 +2349,41 @@ private struct GuidePanel: View {
     @ObservedObject var guide: GuideStore
     @ObservedObject var tv: Television
     let send: (RemoteAction) -> Void
+    var expanded = false
+    var toggleSize: (() -> Void)?
     var close: (() -> Void)?
+    @State private var selectedStation: TokyoStation?
 
     var body: some View {
         VStack(spacing: 4) {
-            HStack {
-                Text("放送中").font(.headline)
-                Text("東京・地デジ").font(.caption).foregroundStyle(.secondary)
-                Spacer()
+            HStack(spacing: 2) {
+                if let station = selectedStation {
+                    Button { selectedStation = nil } label: {
+                        Label(station.source.name, systemImage: "chevron.left")
+                            .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityLabel("放送中の一覧に戻る")
+                } else {
+                    Text("放送中").font(.headline)
+                    ViewThatFits {
+                        Text("東京・地デジ").font(.caption).foregroundStyle(.secondary).fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                }
+                Spacer(minLength: 0)
                 Button { Task { await guide.refresh(force: true) } } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
                 }
                 .disabled(guide.loading)
                 .accessibilityLabel("番組表を更新")
+                if let toggleSize {
+                    Button(action: toggleSize) {
+                        Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(expanded ? "リモコンを表示" : "番組表を全体表示")
+                }
                 if let close {
                     Button(action: close) {
                         Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
@@ -2383,9 +2397,13 @@ private struct GuidePanel: View {
                     if !tv.adbReady && !tv.deferredADB { Text("ADB接続後に選局できます") }
                     if !guide.listings.isEmpty {
                         TimelineView(.everyMinute) { context in
-                            VStack(spacing: 5) {
-                                ForEach(TokyoStation.allCases, id: \.self) { station in
-                                    row(station, at: context.date)
+                            if let selectedStation {
+                                row(selectedStation, at: context.date, detail: true)
+                            } else {
+                                VStack(spacing: 5) {
+                                    ForEach(TokyoStation.allCases, id: \.self) { station in
+                                        row(station, at: context.date, detail: false)
+                                    }
                                 }
                             }
                         }
@@ -2397,6 +2415,7 @@ private struct GuidePanel: View {
                 .font(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .id(selectedStation)
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 6)
@@ -2406,10 +2425,58 @@ private struct GuidePanel: View {
         .task { await guide.refresh() }
     }
 
-    private func row(_ station: TokyoStation, at now: Date) -> some View {
-        let shows = guide.listings.filter { $0.station == station }
-        let live = shows.first { $0.live(at: now) }
-        let next = shows.first { $0.start >= (live?.end ?? now) }
+    private func row(_ station: TokyoStation, at now: Date, detail: Bool) -> some View {
+        let schedule = StationSchedule(guide.listings, station: station, at: now)
+        return VStack(alignment: .leading, spacing: 0) {
+            liveButton(station, live: schedule.live, at: now)
+            if detail {
+                upcomingShows(schedule.upcoming, at: now)
+            } else if let next = schedule.upcoming.first {
+                Divider()
+                Button { selectedStation = station } label: {
+                    HStack(spacing: 6) {
+                        Text("次  \(GuideTime.display(next.start))  \(next.title)")
+                            .foregroundStyle(.secondary).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text("24時間").bold().fixedSize()
+                        Image(systemName: "chevron.right")
+                    }
+                    .font(.caption)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityHint("\(station.source.name)の24時間分の番組表を開きます")
+            }
+        }
+        .padding(.horizontal, detail ? 8 : 0)
+        .background(.white.opacity(detail ? 0 : 0.085), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    @ViewBuilder private func upcomingShows(_ shows: [Listing], at now: Date) -> some View {
+        Text("これから24時間").font(.subheadline.bold()).padding(.vertical, 10)
+        if shows.isEmpty {
+            Text("この時間帯の番組情報はありません")
+        } else {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(shows.enumerated()), id: \.offset) { index, show in
+                    let day = GuideTime.dayLabel(show.start, relativeTo: now)
+                    if index == 0 || day != GuideTime.dayLabel(shows[index - 1].start, relativeTo: now) {
+                        Text(day).bold().foregroundStyle(.mint).padding(.vertical, 4)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(GuideTime.display(show.start)).monospacedDigit().foregroundStyle(.secondary)
+                        Text(show.title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 8)
+                    Divider()
+                }
+            }
+            Text("配信元に掲載された番組のみ表示しています。").foregroundStyle(.secondary).padding(.vertical, 8)
+        }
+    }
+
+    private func liveButton(_ station: TokyoStation, live: Listing?, at now: Date) -> some View {
         return Button {
             guard let live, live.live(at: .now), tv.canSend(.tune(live)) else { return }
             send(.tune(live))
@@ -2429,14 +2496,10 @@ private struct GuidePanel: View {
                     .font(.caption).foregroundStyle(.secondary)
                     Text(live?.title ?? "現在の番組情報なし").font(.subheadline.bold())
                         .lineLimit(2).multilineTextAlignment(.leading)
-                    if let next {
-                        Text("次  \(GuideTime.display(next.start))  \(next.title)")
-                            .font(.caption).lineLimit(1).foregroundStyle(.secondary)
-                    }
                 }
             }
             .padding(8)
-            .background(.white.opacity(0.085), in: RoundedRectangle(cornerRadius: 14))
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2457,8 +2520,11 @@ private struct GuidePanel: View {
     for (index, station) in TokyoStation.allCases.enumerated() {
         let end = now.addingTimeInterval(Double(8 + index * 5) * 60)
         guide.listings.append(Listing(station: station, title: titles[index], start: end - 3600, end: end))
-        guide.listings.append(Listing(station: station, title: titles[(index + 3) % titles.count],
-                                      start: end, end: end + 1800))
+        for slot in 0..<48 {
+            let start = end + Double(slot) * 1800
+            guide.listings.append(Listing(station: station, title: titles[(index + slot + 3) % titles.count],
+                                          start: start, end: start + 1800))
+        }
     }
     guide.updated = now
     return GuidePanel(guide: guide, tv: tv, send: { _ in }).preferredColorScheme(.dark)
