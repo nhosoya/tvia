@@ -1469,7 +1469,7 @@ struct Control: View {
 private struct RemotePanel: View {
     @ObservedObject var tv: Television
     let send: (RemoteAction) -> Void
-    @State private var panel = Panel.apps
+    @State private var panel = Panel.numbers
     @State private var showConnection = false
     @State private var showTools = false
     @AppStorage("remoteFavoriteApp") private var favoriteApp = ""
@@ -2447,32 +2447,3 @@ private struct GuidePanel: View {
 
 #Preview("番組から選局") { guidePreview() }
 #Preview("音量指定") { volumePreview() }
-
-#if CONNECTION_TESTS
-extension RemotePanel {
-    @MainActor static func captureApps() {
-        let tv = Television(host: "preview.invalid")
-        tv.adbReady = true
-        let panel = RemotePanel(tv: tv) { _ in }
-        let view = panel.tools.padding(16).frame(width: 410).background(Color.black).environment(\.colorScheme, .dark)
-        let host = NSHostingView(rootView: view)
-        let window = NSWindow(contentRect: NSRect(x:0,y:0,width:410,height:330), styleMask: .borderless, backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.contentView = host
-        window.setContentSize(host.fittingSize)
-        window.orderFrontRegardless()
-        RunLoop.main.run(until: Date().addingTimeInterval(1))
-        host.layoutSubtreeIfNeeded()
-        let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
-        host.cacheDisplay(in: host.bounds, to: rep)
-        let png = rep.representation(using: .png, properties: [:])!
-        print("PANELPNG=" + png.base64EncodedString())
-    }
-}
-@main enum PanelCapture {
-    @MainActor static func main() {
-        NSApplication.shared.finishLaunching()
-        RemotePanel.captureApps()
-    }
-}
-#endif
