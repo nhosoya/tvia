@@ -30,6 +30,7 @@ private actor StubLink: TVLink {
             while blocked && !closed { try await Task.sleep(for: .milliseconds(5)) }
             return Data(model.utf8)
         }
+        if command == "dumpsys power | grep mWakefulness=" { return Data() }
         if command.hasPrefix("dumpsys window displays") {
             return Data("mCurrentFocus=Window{abc u0 example/.Main}".utf8)
         }
@@ -46,6 +47,16 @@ private actor StubLink: TVLink {
         self.finish = finish
     }
     func cancel() { finish = nil }
+}
+
+private final class StartingStatus: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        precondition(request.httpMethod == "GET" && request.url?.path == "/v1/FireTV/status")
+        client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+    }
+    override func stopLoading() {}
 }
 
 private final class SlowStatus: URLProtocol, @unchecked Sendable {
@@ -319,8 +330,30 @@ private actor Links {
         paused.automatic = true
     }
 
-    static func wait(_ predicate: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(3)
+    static func slowBoot(_ store: UserDefaults) async throws {
+        let link = StubLink()
+        var attempts = 0
+        let tv = Television(defaults: store, makeLink: { _, _ in (link, "stub") },
+                            makeSearch: { fatalError() }, savedRemote: { host in
+            attempts += 1
+            if attempts > 1 { return remote(host) }
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [StartingStatus.self]
+            return HTTPSRemote(host: host, saved: .init(token: "stub", certificate: Data(count: 32)), configuration: config)
+        })
+        tv.sceneChanged(.active)
+        try await wait { tv.adbReady && !tv.restoringHTTPS && !tv.httpsNote.isEmpty }
+        precondition(!tv.httpsActive && tv.canSend(.right))
+        tv.submit(.right)
+        try await wait(timeout: .seconds(6)) { tv.httpsActive && !tv.busy }
+        let commands = await link.commands
+        precondition(attempts == 2 && commands.filter { $0 == RemoteAction.right.keyCommand }.count == 1)
+        precondition(StatusAndKeys.drain().isEmpty)
+        tv.stopManually()
+    }
+
+    static func wait(timeout: Duration = .seconds(3), _ predicate: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
         while !predicate() {
             precondition(ContinuousClock.now < deadline, "connection state timed out")
             try await Task.sleep(for: .milliseconds(5))
@@ -338,6 +371,7 @@ private actor Links {
         let link = StubLink()
         let historyKey = "verifiedTVAddresses"
         store.set([last, "192.168.1.20"], forKey: historyKey)
+        try await slowBoot(store)
         try await dialTests(store)
         try await routing(store)
         let tv = Television(defaults: store, makeLink: { host, _ in

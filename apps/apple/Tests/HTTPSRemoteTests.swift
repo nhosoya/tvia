@@ -181,6 +181,10 @@ private final class Stub: URLProtocol, @unchecked Sendable {
 
         let refused = URLError(.cannotConnectToHost)
         let timeout = URLError(.timedOut)
+        let retries = (0...5).compactMap { HTTPSRecovery.retryDelay(for: timeout, attempt: $0) }
+        precondition(retries == [.seconds(3), .seconds(7), .seconds(15), .seconds(30), .seconds(60)])
+        precondition(HTTPSRecovery.retryDelay(for: refused, attempt: 5) == nil)
+        precondition(HTTPSRecovery.retryDelay(for: URLError(.networkConnectionLost), attempt: 1) == .seconds(7))
         let offline: [Error] = [refused, timeout]
         let startup = ["check", "check", "power", "start"]
         await scenario([], expected: ["check"], succeeds: true)
@@ -193,6 +197,7 @@ private final class Stub: URLProtocol, @unchecked Sendable {
             await scenario(offline, power: power, expected: ["check", "check", "power"], succeeds: false)
         }
         for error in [HTTPSFailure.rejected, .certificate, .invalidResponse, .keychain] {
+            precondition(HTTPSRecovery.retryDelay(for: error, attempt: 0) == nil)
             await scenario([error], expected: ["check"], succeeds: false)
             await scenario([refused, error], expected: ["check", "check"], succeeds: false)
         }

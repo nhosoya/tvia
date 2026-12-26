@@ -630,7 +630,7 @@ extension AdbConnection: TVLink {
         }
     }
 
-    private func restoreHTTPS(_ ticket: Int, allowStart: Bool = true, retryLater: Bool = true) async {
+    private func restoreHTTPS(_ ticket: Int, allowStart: Bool = true, attempt: Int = 0) async {
         guard defaults != nil, ticket == generation, !Task.isCancelled else { return }
         closeHTTPS()
         httpsNote = ""
@@ -665,23 +665,27 @@ extension AdbConnection: TVLink {
                 identityConflict = true
                 message = httpsNote
             }
-            if retryLater && HTTPSRecovery.transient(error) {
-                // Hand over to the delayed task without cancelling our own completion.
-                recoveryTask = nil
-                scheduleRecovery(after: .seconds(10), lastAttempt: true)
-            }
+            retryHTTPS(after: error, attempt: attempt)
         }
     }
 
+    private func retryHTTPS(after error: Error, attempt: Int) {
+        guard automatic, !paused, httpsSaved, !identityConflict,
+              let delay = HTTPSRecovery.retryDelay(for: error, attempt: attempt) else { return }
+        // Hand over to the delayed task without cancelling our own completion.
+        recoveryTask = nil
+        scheduleRecovery(after: delay, attempt: attempt + 1)
+    }
+
     // Connection maintenance never owns the command queue or its watchdog.
-    func reconnectHTTPS(preserveWarning: Bool = false, lastAttempt: Bool = false) {
+    func reconnectHTTPS(preserveWarning: Bool = false, attempt: Int = 0) {
         guard adbReady, foreground, !busy, !waitingForPIN, !restoringHTTPS else { return }
-        startHTTPSCheck(preserveWarning: preserveWarning, lastAttempt: lastAttempt)
+        startHTTPSCheck(preserveWarning: preserveWarning, attempt: attempt)
     }
 
     // A successful status check authenticates the endpoint, not the TV model.
     // This recovery path always requires ADB verification before controls unlock.
-    private func startHTTPSCheck(preserveWarning: Bool = false, lastAttempt: Bool = false) {
+    private func startHTTPSCheck(preserveWarning: Bool = false, attempt: Int = 0) {
         let ticket = generation
         recoveryTask?.cancel()
         let started = ContinuousClock.now
@@ -696,9 +700,10 @@ extension AdbConnection: TVLink {
                 guard ticket == generation, restoringHTTPS else { return }
                 cancelRecovery()
                 httpsNote = "HTTPS接続がタイムアウトしました"
+                retryHTTPS(after: URLError(.timedOut), attempt: attempt)
             }
             defer { timeout.cancel() }
-            await restoreHTTPS(ticket, retryLater: !lastAttempt)
+            await restoreHTTPS(ticket, attempt: attempt)
             guard ticket == generation, !Task.isCancelled else { return }
             restoringHTTPS = false
             if httpsActive && ProcessInfo.processInfo.environment["TVIA_TIMING"] == "1" {
@@ -711,15 +716,17 @@ extension AdbConnection: TVLink {
         }
     }
 
-    private func scheduleRecovery(after delay: Duration, preserveWarning: Bool = false, lastAttempt: Bool = false) {
+    private func scheduleRecovery(after delay: Duration, preserveWarning: Bool = false, attempt: Int = 0) {
         cancelRecovery()
         let ticket = generation
         recoveryTask = Task {
             do { try await Task.sleep(for: delay) } catch { return }
-            for _ in 0..<20 {
-                guard ticket == generation, foreground, !httpsActive, httpsSaved, !waitingForPIN else { return }
-                if !busy {
-                    reconnectHTTPS(preserveWarning: preserveWarning, lastAttempt: lastAttempt)
+            while !Task.isCancelled {
+                guard ticket == generation, !httpsActive, httpsSaved, !waitingForPIN, !identityConflict,
+                      attempt == 0 || (automatic && !paused) else { return }
+                if foreground && !busy {
+                    guard adbReady, verifiedHost == host else { return }
+                    reconnectHTTPS(preserveWarning: preserveWarning, attempt: attempt)
                     return
                 }
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
@@ -1471,10 +1478,12 @@ private struct RemotePanel: View {
     let send: (RemoteAction) -> Void
     @State private var panel = Panel.numbers
     @State private var showConnection = false
-    @State private var showTools = false
+    @State private var presentedPanel: Panel?
     @AppStorage("remoteFavoriteApp") private var favoriteApp = ""
     @StateObject private var guide = GuideStore()
-    @State private var showGuide = false
+    private enum GuideMode { case closed, split, full }
+    @State private var guideMode = GuideMode.closed
+    private var showGuide: Bool { guideMode != .closed }
     @State private var showVolume = false
     @State private var showPower = false
     @Environment(\.scenePhase) private var phase
@@ -1559,7 +1568,8 @@ private struct RemotePanel: View {
         GeometryReader { geometry in
             let size = geometry.size
             let fold = division(in: geometry)
-            let across = fold.map { $0.height > $0.width } ?? (size.width >= 680 && size.width > size.height)
+            let full = guideMode == .full
+            let across = !full && (fold.map { $0.height > $0.width } ?? (size.width >= 680 && size.width > size.height))
             let split = across ? (fold?.minX ?? size.width / 2) : (fold?.minY ?? max(0, size.height - 354))
             let end = across ? (fold?.maxX ?? split) : (fold?.maxY ?? split)
             let compact = !across && fold == nil && size.height < 665
@@ -1567,7 +1577,7 @@ private struct RemotePanel: View {
             let clearance = topClearance(in: geometry, width: across ? split : size.width)
             Group {
                 let shortGuide = compact && showGuide
-                let first = max(0, shortGuide ? size.height - 234 : compact ? 112 + clearance : split)
+                let first = full ? size.height : max(0, shortGuide ? size.height - 234 : compact ? 112 + clearance : split)
                 let gap = compact ? 0 : max(0, end - split)
                 layout {
                     let inset = max(across ? 18 : 6, clearance + 6)
@@ -1576,13 +1586,13 @@ private struct RemotePanel: View {
                         if showGuide {
                             VStack(spacing: 6) {
                                 header
-                                GuidePanel(guide: guide, tv: tv, send: send) { showGuide = false }
+                                GuidePanel(guide: guide, tv: tv, send: send) { guideMode = .closed }
                             }
                         } else {
                             ScrollView {
                                 VStack(spacing: 6) {
                                     header
-                                    if compact { toolButtons } else { tools }
+                                    if compact { toolButtons } else { tools($panel) }
                                 }
                                 .frame(minHeight: available)
                             }
@@ -1592,20 +1602,22 @@ private struct RemotePanel: View {
                     .padding(.horizontal, across ? 18 : 12)
                     .padding(.top, inset)
                     .padding(.bottom, 6)
-                    .frame(maxWidth: 460)
+                    .frame(maxWidth: full ? .infinity : 460)
                     .frame(width: across ? first : size.width, height: across ? size.height : first)
-                    Color.clear.frame(width: across ? gap : 0, height: across ? 0 : gap)
-                    let width = across ? max(0, size.width - end) : size.width
-                    let height = across ? size.height : max(0, size.height - first - gap)
-                    ScrollView {
-                        fixedKeys(padWidth: min(208, width * 0.55), reduced: shortGuide)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .frame(maxWidth: 440, minHeight: height, alignment: across || fold != nil ? .center : .bottom)
-                            .frame(maxWidth: .infinity)
+                    if !full {
+                        Color.clear.frame(width: across ? gap : 0, height: across ? 0 : gap)
+                        let width = across ? max(0, size.width - end) : size.width
+                        let height = across ? size.height : max(0, size.height - first - gap)
+                        ScrollView {
+                            fixedKeys(padWidth: min(208, width * 0.55), reduced: shortGuide)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .frame(maxWidth: 440, minHeight: height, alignment: across || fold != nil ? .center : .bottom)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(width: width, height: height)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(width: width, height: height)
                 }
             }
         }
@@ -1618,14 +1630,14 @@ private struct RemotePanel: View {
                 showConnection = true
             }
         }
-        .sheet(isPresented: $showTools) {
+        .sheet(item: $presentedPanel) { initial in
             VStack {
                 HStack {
                     Text(tv.message).font(.caption).lineLimit(2)
                     Spacer()
-                    Button("閉じる") { showTools = false }.frame(minHeight: 44)
+                    Button("閉じる") { presentedPanel = nil }.frame(minHeight: 44)
                 }
-                tools
+                ToolSheet(selection: initial) { tools($0) }
             }
             .padding()
             .presentationDetents([.height(390), .large])
@@ -1657,7 +1669,7 @@ private struct RemotePanel: View {
         .onChange(of: tv.connected) { _, _ in
             pin = ""
             showPower = false
-            showTools = false
+            presentedPanel = nil
             showVolume = false
             if tv.connected { showConnection = false }
         }
@@ -1676,7 +1688,7 @@ private struct RemotePanel: View {
             if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
                 guide.isPreview = true
             }
-            showGuide.toggle()
+            guideMode = showGuide ? .closed : .split
         } label: {
             Label(showGuide ? "一覧を閉じる" : tv.connected ? "放送中の番組" : "放送中", systemImage: "list.bullet.rectangle")
                 .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
@@ -1703,10 +1715,17 @@ private struct RemotePanel: View {
                 .foregroundStyle(tv.connected ? Color.white : .secondary)
             }
             Spacer()
-            if tv.connected {
-                key(.input, "rectangle.on.rectangle").frame(width: 44)
-                key(.quickSettings, "gearshape").frame(width: 44)
-            } else {
+            if showGuide {
+                Button {
+                    guideMode = guideMode == .full ? .split : .full
+                } label: {
+                    Image(systemName: guideMode == .full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(guideMode == .full ? "リモコンを表示" : "番組表を全体表示")
+            }
+            if !tv.connected {
                 if tv.busy || tv.searching {
                     Button("中止") { tv.stopManually() }.frame(minHeight: 44)
                 } else if !tv.history.isEmpty {
@@ -1880,7 +1899,8 @@ private struct RemotePanel: View {
         }
     }
 
-    private enum Panel: String, CaseIterable {
+    private enum Panel: String, CaseIterable, Identifiable {
+        var id: Self { self }
         case numbers = "選局", controls = "操作", apps = "アプリ", more = "その他"
     }
 
@@ -1888,8 +1908,7 @@ private struct RemotePanel: View {
         HStack(spacing: 5) {
             ForEach(Panel.allCases, id: \.self) { item in
                 Button {
-                    panel = item
-                    showTools = true
+                    presentedPanel = item
                 } label: {
                     Text(item.rawValue).font(.subheadline.bold())
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -1900,9 +1919,16 @@ private struct RemotePanel: View {
         }
     }
 
-    private var tools: some View {
+    private struct ToolSheet<Content: View>: View {
+        @State var selection: Panel
+        let content: (Binding<Panel>) -> Content
+
+        var body: some View { content($selection) }
+    }
+
+    private func tools(_ selection: Binding<Panel>) -> some View {
         VStack(spacing: 6) {
-            Picker("操作パネル", selection: $panel) {
+            Picker("操作パネル", selection: selection) {
                 ForEach(Panel.allCases, id: \.self) { item in
                     Text(item.rawValue).tag(item)
                 }
@@ -1911,7 +1937,7 @@ private struct RemotePanel: View {
             .labelsHidden()
             .frame(minHeight: 36)
             Group {
-                switch panel {
+                switch selection.wrappedValue {
                 case .numbers: numberKeys
                 case .controls: controlKeys
                 case .apps: appKeys
