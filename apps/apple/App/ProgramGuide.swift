@@ -27,12 +27,38 @@ struct Listing: Equatable, Sendable {
     func live(at date: Date) -> Bool { start <= date && date < end }
 }
 
+struct StationSchedule {
+    let live: Listing?
+    let upcoming: [Listing]
+
+    static func hasData(_ listings: [Listing], at now: Date) -> Bool {
+        let cutoff = now.addingTimeInterval(24 * 3600)
+        return listings.contains { $0.end > now && $0.start < cutoff }
+    }
+
+    // GuideXML returns listings in start order. Include shows that begin
+    // inside the window even if they end beyond it.
+    init(_ listings: [Listing], station: TokyoStation, at now: Date) {
+        let shows = listings.filter { $0.station == station }
+        let current = shows.first { $0.live(at: now) }
+        let cutoff = now.addingTimeInterval(24 * 3600)
+        live = current
+        upcoming = shows.filter { $0.start >= (current?.end ?? now) && $0.start < cutoff }
+    }
+}
+
 enum GuideError: Error {
     case inconsistentClock
 }
 
 enum GuideTime {
     static let tokyo = TimeZone(identifier: "Asia/Tokyo")!
+
+    static func dayLabel(_ date: Date, relativeTo now: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = tokyo
+        return calendar.isDate(date, inSameDayAs: now) ? "今日" : "明日"
+    }
 
     static func display(_ date: Date) -> String {
         date.formatted(Date.VerbatimFormatStyle(
