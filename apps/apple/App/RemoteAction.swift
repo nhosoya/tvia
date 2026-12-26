@@ -1,7 +1,7 @@
 import Foundation
 
 enum TVApp: String, CaseIterable {
-    case primevideo, netflix, tver, unext, hulu, abema, disneyplus, youtube, recordings, myviera
+    case primevideo, netflix, tver, unext, hulu, abema, disneyplus, youtube, recordings, myviera, silk
 
     // Only these exact components may be launched, even if the Go aliases change.
     var target: (name: String, component: String) {
@@ -16,6 +16,7 @@ enum TVApp: String, CaseIterable {
         case .youtube: ("YouTube", "com.amazon.firetv.youtube/dev.cobalt.app.MainActivity")
         case .recordings: ("録画一覧", "com.panasonic.dtv.recordinglist/.RecordingListActivity")
         case .myviera: ("マイビエラ", "com.panasonic.dtv.market.myviera/.MainActivity")
+        case .silk: ("Silk", "com.amazon.cloud9/.browsing.BrowserActivity")
         }
     }
 }

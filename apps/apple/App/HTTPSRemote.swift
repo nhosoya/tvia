@@ -299,7 +299,7 @@ final class DirectionHold {
 extension TVApp {
     var httpsPackage: String? {
         switch self {
-        case .recordings, .myviera: nil // These require an exact Activity.
+        case .recordings, .myviera, .silk: nil // These require an exact Activity.
         case .primevideo, .netflix, .tver, .unext, .hulu, .abema, .disneyplus, .youtube:
             target.component.split(separator: "/").first.map(String.init)
         }

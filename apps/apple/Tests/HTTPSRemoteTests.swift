@@ -86,7 +86,7 @@ private final class Stub: URLProtocol, @unchecked Sendable {
         precondition(allowed.compactMap(\.httpsCommand) == HTTPSRemote.Key.allCases.map(HTTPSRemote.Command.key))
         let adb: [RemoteAction] = [.wake, .sleep, .stop, .volume(nil), .volume(1), .app,
                                    .number(.one), .guide, .speed13, .input, .launch(.recordings),
-                                   .launch(.myviera), .skip30, .chapterPrev, .blue]
+                                   .launch(.myviera), .launch(.silk), .skip30, .chapterPrev, .blue]
         precondition(adb.allSatisfy { $0.httpsCommand == nil })
         precondition(HTTPSRemote.validPIN("0123"))
         for bad in ["", " 123", "12345", "１２３４", "12a3"] {
