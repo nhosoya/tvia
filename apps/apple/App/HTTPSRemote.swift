@@ -343,6 +343,14 @@ struct HTTPSRecovery {
         return [.cannotConnectToHost, .networkConnectionLost, .timedOut].contains(error.code)
     }
 
+    // Keep checking through a slow boot, including one opportunity after
+    // the 60-second service start cooldown. Never retry a trust failure.
+    static func retryDelay(for error: Error, attempt: Int) -> Duration? {
+        let delays: [Duration] = [.seconds(3), .seconds(7), .seconds(15), .seconds(30), .seconds(60)]
+        guard transient(error), delays.indices.contains(attempt) else { return nil }
+        return delays[attempt]
+    }
+
     // Require a fresh power reading just before DIAL. A status-only retry
     // avoids starting an already responsive service after a stale connection.
     static func restore(
