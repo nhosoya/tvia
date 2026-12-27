@@ -9,12 +9,17 @@ import Security
 @main
 #endif
 struct Tvia: App {
+    @State private var tab = 0
+
+    init() { Reminders.shared.install() }
+
     var body: some Scene {
         WindowGroup {
-            TabView {
-                Control().tabItem { Label("テレビ",systemImage:"tv") }
-                Dashboard().tabItem { Label("自己診断",systemImage:"checkmark.seal") }
+            TabView(selection: $tab) {
+                Control().tag(0).tabItem { Label("テレビ",systemImage:"tv") }
+                Dashboard().tag(1).tabItem { Label("自己診断",systemImage:"checkmark.seal") }
             }
+            .onReceive(Reminders.shared.$destination) { if $0 != nil { tab = 0 } }
             .preferredColorScheme(.dark)
             #if os(macOS)
             .frame(minWidth: 360, idealWidth: 410, minHeight: 530, idealHeight: 780)
@@ -1481,6 +1486,7 @@ private struct RemotePanel: View {
     @State private var presentedPanel: Panel?
     @AppStorage("remoteFavoriteApp") private var favoriteApp = ""
     @StateObject private var guide = GuideStore()
+    @State private var showReminders = false
     private enum GuideMode { case closed, split, full }
     @State private var guideMode = GuideMode.closed
     private var showGuide: Bool { guideMode != .closed }
@@ -1588,7 +1594,7 @@ private struct RemotePanel: View {
                                 header
                                 GuidePanel(guide: guide, tv: tv, send: send, expanded: full, toggleSize: {
                                     guideMode = full ? .split : .full
-                                }, close: { guideMode = .closed })
+                                }, close: { guideMode = .closed }, openReminders: { showReminders = true })
                             }
                         } else {
                             ScrollView {
@@ -1625,9 +1631,19 @@ private struct RemotePanel: View {
         }
         .background(Color(red: 0.045, green: 0.08, blue: 0.13).ignoresSafeArea())
         .tint(.white)
+        .onReceive(Reminders.shared.$destination) { id in
+            guard id != nil else { return }
+            showConnection = false
+            presentedPanel = nil
+            showVolume = false
+            showReminders = true
+        }
+        .sheet(isPresented: $showReminders, onDismiss: { Reminders.shared.destination = nil }) {
+            ReminderList(tv: tv, send: send)
+        }
         .sheet(isPresented: $showConnection) { connectionSettings }
         .onChange(of: tv.searching) { wasSearching, searching in
-            if wasSearching && !searching && phase == .active && !tv.busy && !tv.connected &&
+            if wasSearching && !searching && !showReminders && phase == .active && !tv.busy && !tv.connected &&
                 (tv.history.isEmpty || !tv.candidates.isEmpty) {
                 showConnection = true
             }
@@ -2364,6 +2380,8 @@ private struct GuidePanel: View {
     var expanded = false
     var toggleSize: (() -> Void)?
     var close: (() -> Void)?
+    var openReminders: (() -> Void)?
+    @ObservedObject private var reminders = Reminders.shared
     @State private var selectedStation: TokyoStation?
 
     var body: some View {
@@ -2384,6 +2402,17 @@ private struct GuidePanel: View {
                     }
                 }
                 Spacer(minLength: 0)
+                if let openReminders {
+                    Button(action: openReminders) {
+                        HStack(spacing: 2) {
+                            Image(systemName: reminders.shows.isEmpty ? "bell" : "bell.fill")
+                            if !reminders.shows.isEmpty { Text(String(reminders.shows.count)).font(.caption) }
+                        }
+                        .foregroundStyle(reminders.shows.isEmpty ? Color.white : Color.mint)
+                        .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("リマインド一覧、\(reminders.shows.count)件")
+                }
                 Button { Task { await guide.refresh(force: true) } } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
                 }
@@ -2434,6 +2463,11 @@ private struct GuidePanel: View {
         .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
         .tint(.white)
         .buttonStyle(.plain)
+        .alert("リマインド", isPresented: Binding(get: { reminders.error != nil }, set: {
+            if !$0 { reminders.error = nil }
+        })) {
+            Button("閉じる") { reminders.error = nil }
+        } message: { Text(reminders.error ?? "") }
         .task(id: phase) {
             guard phase == .active, !guide.isPreview else { return }
             while !Task.isCancelled {
@@ -2442,6 +2476,7 @@ private struct GuidePanel: View {
                     do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                     continue
                 }
+                reminders.prune()
                 await guide.refresh()
                 // Back off on errors or a feed containing only future shows.
                 let retry = guide.error != nil ||
@@ -2459,20 +2494,23 @@ private struct GuidePanel: View {
                 upcomingShows(schedule.upcoming, at: now)
             } else if let next = schedule.upcoming.first {
                 Divider()
-                Button { selectedStation = station } label: {
-                    HStack(spacing: 6) {
-                        Text("次  \(GuideTime.display(next.start))  \(next.title)")
-                            .foregroundStyle(.secondary).lineLimit(1)
-                        Spacer(minLength: 0)
-                        Text("24時間").bold().fixedSize()
-                        Image(systemName: "chevron.right")
+                HStack(spacing: 0) {
+                    Button { selectedStation = station } label: {
+                        HStack(spacing: 6) {
+                            Text("次  \(GuideTime.display(next.start))  \(next.title)")
+                                .foregroundStyle(.secondary).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text("24時間").bold().fixedSize()
+                            Image(systemName: "chevron.right")
+                        }
+                        .font(.caption)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .font(.caption)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .accessibilityHint("\(station.source.name)の24時間分の番組表を開きます")
+                    ReminderBell(show: next)
                 }
-                .accessibilityHint("\(station.source.name)の24時間分の番組表を開きます")
             }
         }
         .padding(.horizontal, detail ? 8 : 0)
@@ -2493,6 +2531,8 @@ private struct GuidePanel: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(GuideTime.display(show.start)).monospacedDigit().foregroundStyle(.secondary)
                         Text(show.title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        ReminderBell(show: show)
                     }
                     .padding(.vertical, 8)
                     Divider()

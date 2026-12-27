@@ -1,7 +1,7 @@
 import Foundation
 
 // Only locally defined stations can produce remote commands. XML supplies listings only.
-enum TokyoStation: Int, CaseIterable, Sendable {
+enum TokyoStation: Int, Codable, CaseIterable, Sendable {
     case nhk = 1, education = 2, ntv = 4, asahi, tbs, tokyo, fuji, mx
 
     var source: (id: String, name: String) {
@@ -18,7 +18,16 @@ enum TokyoStation: Int, CaseIterable, Sendable {
     }
 }
 
-struct Listing: Equatable, Sendable {
+struct Listing: Equatable, Codable, Sendable {
+    var reminderID: String { "guide.\(station.rawValue).\(Int(start.timeIntervalSince1970))" }
+
+    func alerts(at now: Date) -> [(id: String, date: Date)] {
+        [300, 0].compactMap { seconds in
+            let date = start.addingTimeInterval(-Double(seconds))
+            return date > now ? ("\(reminderID).\(seconds)", date) : nil
+        }
+    }
+
     let station: TokyoStation
     let title: String
     let start: Date
