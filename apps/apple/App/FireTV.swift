@@ -1690,7 +1690,7 @@ private struct RemotePanel: View {
             if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
                 guide.isPreview = true
             }
-            guideMode = showGuide ? .closed : .split
+            guideMode = showGuide ? .closed : .full
         } label: {
             Label(showGuide ? "一覧を閉じる" : tv.connected ? "放送中の番組" : "放送中", systemImage: "list.bullet.rectangle")
                 .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
