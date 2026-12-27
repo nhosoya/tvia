@@ -31,6 +31,11 @@ struct StationSchedule {
     let live: Listing?
     let upcoming: [Listing]
 
+    static func needsRefresh(_ listings: [Listing], updated: Date?, at now: Date) -> Bool {
+        guard let updated, updated <= now, now.timeIntervalSince(updated) < 3 * 3600 else { return true }
+        return !listings.contains { $0.live(at: now) }
+    }
+
     static func hasData(_ listings: [Listing], at now: Date) -> Bool {
         let cutoff = now.addingTimeInterval(24 * 3600)
         return listings.contains { $0.end > now && $0.start < cutoff }

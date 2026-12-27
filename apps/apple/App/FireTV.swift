@@ -2318,34 +2318,46 @@ private final class GuideSource: NSObject, URLSessionTaskDelegate {
     @Published var error: String?
 
     func refresh(force: Bool = false) async {
-        guard !loading, !isPreview else { return }
-        if !force, let updated, Date.now.timeIntervalSince(updated) < 3 * 3600,
-           listings.contains(where: { $0.live(at: .now) }) { return }
+        guard !Task.isCancelled, !loading, !isPreview else { return }
+        guard force || error != nil || StationSchedule.needsRefresh(listings, updated: updated, at: .now) else { return }
         loading = true
         error = nil
         defer { loading = false }
         do {
             let result = try await GuideSource.fetch()
             try Task.checkCancellation()
-            guard StationSchedule.hasData(result, at: .now) else {
-                listings = []
-                updated = nil
-                error = "これから24時間の番組情報がありません。時間をおいて更新してください。"
+            let now = Date.now
+            guard StationSchedule.hasData(result, at: now) else {
+                reportFailure("これから24時間の番組情報を取得できませんでした。")
+                return
+            }
+            if !result.contains(where: { $0.live(at: now) }), listings.contains(where: { $0.live(at: now) }) {
+                reportFailure("放送中の番組情報を取得できませんでした。")
                 return
             }
             listings = result
-            updated = .now
+            updated = now
         } catch GuideError.inconsistentClock {
+            reportFailure("配信元の放送時刻を確認できませんでした。")
+        } catch {
+            reportFailure("番組表を取得できません。通信状況を確認してください。")
+        }
+    }
+
+    private func reportFailure(_ message: String) {
+        guard !Task.isCancelled else { return }
+        if StationSchedule.hasData(listings, at: .now) {
+            error = message + "前回取得した情報を表示しています。"
+        } else {
             listings = []
             updated = nil
-            error = "配信元の放送時刻を確認できないため、番組表を表示できません。"
-        } catch {
-            if !Task.isCancelled { self.error = "番組表を取得できません。通信状況を確認してください。" }
+            error = message
         }
     }
 }
 
 private struct GuidePanel: View {
+    @Environment(\.scenePhase) private var phase
     @ObservedObject var guide: GuideStore
     @ObservedObject var tv: Television
     let send: (RemoteAction) -> Void
@@ -2422,7 +2434,21 @@ private struct GuidePanel: View {
         .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
         .tint(.white)
         .buttonStyle(.plain)
-        .task { await guide.refresh() }
+        .task(id: phase) {
+            guard phase == .active, !guide.isPreview else { return }
+            while !Task.isCancelled {
+                // A previous view's cancelled download may still be unwinding.
+                if guide.loading {
+                    do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                    continue
+                }
+                await guide.refresh()
+                // Back off on errors or a feed containing only future shows.
+                let retry = guide.error != nil ||
+                    StationSchedule.needsRefresh(guide.listings, updated: guide.updated, at: .now)
+                do { try await Task.sleep(for: .seconds(retry ? 300 : 60)) } catch { return }
+            }
+        }
     }
 
     private func row(_ station: TokyoStation, at now: Date, detail: Bool) -> some View {
