@@ -51,6 +51,14 @@ enum GuideTimeTests {
         precondition(StationSchedule.hasData([later], at: start))
         precondition(!StationSchedule.hasData([outside], at: start))
         precondition(!StationSchedule.hasData([live], at: live.end))
+        // Resuming with a fresh cache, expired coverage, or a stale download.
+        precondition(StationSchedule.needsRefresh([], updated: nil, at: start))
+        precondition(!StationSchedule.needsRefresh([live], updated: start, at: start + 60))
+        precondition(StationSchedule.needsRefresh([live], updated: start, at: live.end))
+        precondition(!StationSchedule.needsRefresh([live, midnight], updated: start, at: live.end))
+        precondition(StationSchedule.needsRefresh([later], updated: start, at: live.end))
+        precondition(StationSchedule.needsRefresh([live], updated: start - 3 * 3600, at: start))
+        precondition(StationSchedule.needsRefresh([live], updated: start + 60, at: start))
         let rollover = StationSchedule([live, midnight, later], station: .tbs, at: live.end)
         precondition(rollover.live == midnight && rollover.upcoming == [later])
 
