@@ -24,6 +24,18 @@ enum GuideTimeTests {
     }
 
     static func main() throws {
+        let startTime = Date(timeIntervalSince1970: 1_800_000_000)
+        let show = Listing(station: .tbs, title: "テスト", start: startTime, end: startTime.addingTimeInterval(600))
+        let alerts = show.alerts(at: startTime.addingTimeInterval(-301))
+        precondition(alerts.map { $0.date } == [startTime.addingTimeInterval(-300), startTime])
+        precondition(alerts[0].id != alerts[1].id)
+        precondition(show.alerts(at: startTime.addingTimeInterval(-300)).map { $0.id } == [alerts[1].id])
+        precondition(show.alerts(at: startTime).isEmpty)
+        let restored = try JSONDecoder().decode(Listing.self, from: JSONEncoder().encode(show))
+        precondition(restored == show && restored.reminderID == show.reminderID)
+        let other = Listing(station: .nhk, title: show.title, start: show.start, end: show.end)
+        precondition(other.reminderID != show.reminderID)
+
         let shifted = feed(offset: "+0000", news: "18", evening: "22", late: "20261216230000")
         let utc = feed(offset: "+0000", news: "10", evening: "14", late: "20261216150000")
         let jst = feed(offset: "+0900", news: "19", evening: "23", late: "20261217000000")
