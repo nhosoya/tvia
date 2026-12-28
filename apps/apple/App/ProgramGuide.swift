@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 
 // Only locally defined stations can produce remote commands. XML supplies listings only.
 enum TokyoStation: Int, Codable, CaseIterable, Sendable {
@@ -18,7 +21,15 @@ enum TokyoStation: Int, Codable, CaseIterable, Sendable {
     }
 }
 
-struct Listing: Equatable, Codable, Sendable {
+struct Listing: Equatable, Codable, Sendable, Identifiable {
+    struct Details: Equatable, Codable, Sendable {
+        var subtitle: String?
+        var summary: String?
+        var categories: [String] = []
+        var cast: [String] = []
+    }
+
+    var id: String { reminderID }
     var reminderID: String { "guide.\(station.rawValue).\(Int(start.timeIntervalSince1970))" }
 
     func alerts(at now: Date) -> [(id: String, date: Date)] {
@@ -32,6 +43,16 @@ struct Listing: Equatable, Codable, Sendable {
     let title: String
     let start: Date
     let end: Date
+    var details: Details? = nil // Older reminders contain only the schedule.
+
+    var broadcastTime: String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = GuideTime.tokyo
+        let day = start.formatted(Date.VerbatimFormatStyle(
+            format: "\(month: .twoDigits)/\(day: .twoDigits)", timeZone: GuideTime.tokyo, calendar: calendar))
+        let next = calendar.isDate(start, inSameDayAs: end) ? "" : "翌"
+        return "\(day) \(GuideTime.display(start))〜\(next)\(GuideTime.display(end))（日本時間）"
+    }
 
     func live(at date: Date) -> Bool { start <= date && date < end }
 }
@@ -114,7 +135,7 @@ enum GuideTime {
         let adjustment: TimeInterval = -8 * 3600
         return listings.map {
             Listing(station: $0.station, title: $0.title,
-                    start: $0.start + adjustment, end: $0.end + adjustment)
+                    start: $0.start + adjustment, end: $0.end + adjustment, details: $0.details)
         }
     }
 }
@@ -124,7 +145,11 @@ final class GuideXML: NSObject, XMLParserDelegate {
     private var verified = [String: TokyoStation]()
     private var channel: String?
     private var slot: (station: TokyoStation, start: Date, end: Date)?
-    private var text: String?
+    private var title: String?
+    private var details = Listing.Details()
+    private var field: String?
+    private var text = ""
+    private var inCredits = false
     private var listings = [Listing]()
     private let clock: DateFormatter = {
         let clock = DateFormatter()
@@ -156,21 +181,42 @@ final class GuideXML: NSObject, XMLParserDelegate {
         case "channel":
             channel = attributes["id"]
         case "display-name" where channel != nil:
+            field = name
             text = ""
         case "programme":
             slot = nil
+            title = nil
+            details = Listing.Details()
+            inCredits = false
             guard let station = verified[attributes["channel"] ?? ""],
                   let start = clock.date(from: attributes["start"] ?? ""),
                   let end = clock.date(from: attributes["stop"] ?? ""), end > start else { return }
             slot = (station, start, end)
-        case "title" where slot != nil:
+        case "credits": inCredits = true
+        default:
+            guard slot != nil, field == nil else { return }
+            switch name {
+            case "title", "sub-title", "desc", "category": break
+            case "actor", "presenter", "guest", "commentator": guard inCredits else { return }
+            default: return
+            }
+            field = name
             text = ""
-        default: break
         }
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if let count = text?.utf8.count, count < 1024 { text?.append(contentsOf: string.prefix(256)) }
+        guard let field else { return }
+        let remaining = (field == "desc" ? 16384 : 1024) - text.utf8.count
+        guard remaining > 0 else { return }
+        if string.utf8.count <= remaining {
+            text += string
+        } else {
+            var prefix = string.utf8.prefix(remaining)
+            while String(bytes: prefix, encoding: .utf8) == nil { prefix = prefix.dropLast() }
+            text += String(decoding: prefix, as: UTF8.self)
+            text += "…"
+        }
     }
 
     func parser(_ parser: XMLParser, foundCDATA data: Data) {
@@ -179,21 +225,33 @@ final class GuideXML: NSObject, XMLParserDelegate {
 
     func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
         switch name {
-        case "display-name":
-            let normalized = text?.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            if let channel, let station = stations[channel], station.source.name == normalized {
-                verified[channel] = station
-            }
-            text = nil
         case "channel": channel = nil
-        case "title":
-            if let slot, let title = text?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
-                listings.append(Listing(station: slot.station, title: title, start: slot.start, end: slot.end))
-                self.slot = nil
+        case "credits": inCredits = false
+        case "programme":
+            if let slot, let title {
+                listings.append(Listing(station: slot.station, title: title, start: slot.start, end: slot.end,
+                                        details: details == Listing.Details() ? nil : details))
             }
-            text = nil
-        case "programme": slot = nil
-        default: break
+            slot = nil
+        default:
+            guard name == field else { return }
+            field = nil
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { return }
+            switch name {
+            case "display-name":
+                let normalized = value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                if let channel, let station = stations[channel], station.source.name == normalized {
+                    verified[channel] = station
+                }
+            case "title": title = title ?? value
+            case "sub-title": details.subtitle = details.subtitle ?? value
+            case "desc": details.summary = details.summary ?? value
+            case "category":
+                if details.categories.count < 12, !details.categories.contains(value) { details.categories.append(value) }
+            default:
+                if details.cast.count < 64, !details.cast.contains(value) { details.cast.append(value) }
+            }
         }
     }
 }

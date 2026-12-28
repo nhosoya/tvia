@@ -129,6 +129,7 @@ struct ReminderBell: View {
 }
 
 struct ReminderList: View {
+    @State private var selectedShow: Listing?
     @ObservedObject private var reminders = Reminders.shared
     @ObservedObject var tv: Television
     let send: (RemoteAction) -> Void
@@ -167,6 +168,10 @@ struct ReminderList: View {
                 .onChange(of: now, initial: true) { _, _ in reminders.prune() }
             }
         }
+        .sheet(item: $selectedShow) { show in
+            ProgramDetail(show: show, tv: tv, send: send)
+        }
+        .onChange(of: reminders.destination) { _, _ in selectedShow = nil }
         .tint(.mint)
         .frame(minWidth: 300, minHeight: 280)
     }
@@ -183,6 +188,11 @@ struct ReminderList: View {
                     Text(show.title).bold()
                 }
                 Spacer()
+                Button { selectedShow = show } label: {
+                    Image(systemName: "info.circle").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(show.title)の番組詳細")
                 ReminderBell(show: show)
             }
             if show.live(at: now) {
@@ -195,6 +205,101 @@ struct ReminderList: View {
                 .disabled(!tv.canSend(.tune(show)))
                 if !tv.connected { Text("テレビ接続後に選局できます").font(.caption) }
             }
+        }
+    }
+}
+
+struct ProgramDetail: View {
+    let show: Listing
+    @ObservedObject var tv: Television
+    let send: (RemoteAction) -> Void
+    @ObservedObject private var reminders = Reminders.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("番組詳細").font(.headline)
+                Spacer()
+                Button("閉じる") { dismiss() }.frame(minHeight: 44)
+            }
+            .padding(.horizontal)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(show.station.rawValue)  \(show.station.source.name)")
+                            .font(.subheadline.bold()).foregroundStyle(.mint)
+                        Text(show.title).font(.title2.bold())
+                        if let subtitle = show.details?.subtitle, subtitle != show.title {
+                            Text(subtitle).font(.headline)
+                        }
+                        Text(show.broadcastTime).font(.subheadline).foregroundStyle(.secondary)
+                        let minutes = Int(ceil(show.end.timeIntervalSince(show.start) / 60))
+                        let genres = show.details?.categories ?? []
+                        Text((["\(minutes)分"] + genres).joined(separator: " ・ "))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    TimelineView(.everyMinute) { context in
+                        action(at: context.date)
+                    }
+                    Divider()
+                    if let summary = show.details?.summary, summary != show.title {
+                        section("番組内容", summary)
+                    } else if (show.details?.cast ?? []).isEmpty {
+                        Text("この番組の内容や出演者の情報はありません。")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if let cast = show.details?.cast, !cast.isEmpty {
+                        section("出演者", cast.joined(separator: "、"))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+        }
+        .tint(.mint)
+        .frame(minWidth: 300, minHeight: 280)
+        .alert("リマインド", isPresented: Binding(get: { reminders.error != nil }, set: {
+            if !$0 { reminders.error = nil }
+        })) {
+            Button("閉じる") { reminders.error = nil }
+        } message: { Text(reminders.error ?? "") }
+    }
+
+    private func section(_ heading: String, _ content: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(heading).font(.headline)
+            Text(content).lineSpacing(4).textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder private func action(at now: Date) -> some View {
+        if show.live(at: now) {
+            Button {
+                guard show.live(at: .now), tv.canSend(.tune(show)) else { return }
+                dismiss()
+                send(.tune(show))
+            } label: {
+                Label("この番組を観る", systemImage: "tv").frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!tv.canSend(.tune(show)))
+            if !tv.adbReady && !tv.deferredADB {
+                Text("ADB接続後に選局できます").font(.caption)
+            }
+        } else if now < show.start {
+            let saved = reminders.shows.contains { $0.reminderID == show.reminderID }
+            Button {
+                Task { await reminders.toggle(show) }
+            } label: {
+                Label(saved ? "リマインドを解除" : "リマインドする", systemImage: saved ? "bell.fill" : "bell")
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.bordered)
+            .disabled(reminders.busy)
+        } else {
+            Text("放送は終了しました").foregroundStyle(.secondary)
         }
     }
 }

@@ -17,7 +17,15 @@ enum GuideTimeTests {
             <title>Ｅテレ２３５５ 水曜日</title>
           </programme>
           <programme channel="10693" start="20261216\(evening)0000 \(offset)" stop="\(late) \(offset)">
-            <title>夜のテスト番組</title>
+            <category>音楽</category>
+            <title>夜のテスト番組</title><title>別表記</title>
+            <sub-title> 特別編 </sub-title>
+            <desc><![CDATA[夜の]]>演奏会 &amp; トーク</desc>
+            <credits><presenter>司会</presenter><actor>歌手</actor><guest>歌手</guest><director>監督</director></credits>
+            <category> 音楽 </category><category>特番</category>
+          </programme>
+          <programme channel="10693" start="20261216170000 +0900" stop="20261216180000 +0900">
+            <title> </title><desc>タイトルなし</desc>
           </programme>
         </tv>
         """.utf8)
@@ -33,8 +41,26 @@ enum GuideTimeTests {
         precondition(show.alerts(at: startTime).isEmpty)
         let restored = try JSONDecoder().decode(Listing.self, from: JSONEncoder().encode(show))
         precondition(restored == show && restored.reminderID == show.reminderID)
+        let legacy = Data(#"{"station":6,"title":"テスト","start":0,"end":600}"#.utf8)
+        let saved = try JSONDecoder().decode(Listing.self, from: legacy)
+        precondition(saved.details == nil && saved.title == "テスト")
         let other = Listing(station: .nhk, title: show.title, start: show.start, end: show.end)
         precondition(other.reminderID != show.reminderID)
+
+        let longSummary = String(repeating: "あ", count: 6000)
+        let detailed = try GuideXML.parse(Data("""
+        <tv>
+          <channel id="10693"><display-name>TBS</display-name></channel>
+          <programme channel="10693" start="20261216170000 +0900" stop="20261216180000 +0900">
+            <title>長文</title><desc><![CDATA[\(longSummary)]]></desc>
+          </programme>
+          <programme channel="10693" start="20261216180000 +0900" stop="20261216190000 +0900">
+            <title>次の番組</title><desc> </desc><credits><actor> </actor></credits>
+          </programme>
+        </tv>
+        """.utf8))
+        precondition(detailed.count == 2 && detailed[1].details == nil)
+        precondition(detailed[0].details?.summary == String(longSummary.prefix(16384 / 3)) + "…")
 
         let shifted = feed(offset: "+0000", news: "18", evening: "22", late: "20261216230000")
         let utc = feed(offset: "+0000", news: "10", evening: "14", late: "20261216150000")
@@ -44,6 +70,13 @@ enum GuideTimeTests {
         let local = try GuideXML.parseEPGPW(jst)
         precondition(corrected == normal && normal == local && corrected.count == 3)
         let live = corrected[1]
+        precondition(live.title == "夜のテスト番組")
+        precondition(live.details == Listing.Details(subtitle: "特別編", summary: "夜の演奏会 & トーク",
+                                                     categories: ["音楽", "特番"], cast: ["司会", "歌手"]))
+        precondition(corrected[0].details == nil && corrected[2].details == nil)
+        let restoredDetails = try JSONDecoder().decode(Listing.self, from: JSONEncoder().encode(live))
+        precondition(restoredDetails == live)
+        precondition(live.broadcastTime == "12/16 23:00〜翌00:00（日本時間）")
         let start = try Date("2026-12-16T14:00:00Z", strategy: .iso8601)
         precondition(live.station == .tbs && live.start == start && live.end == start + 3600)
         precondition(GuideTime.display(start) == "23:00" && GuideTime.display(live.end) == "00:00")
@@ -81,6 +114,6 @@ enum GuideTimeTests {
                 preconditionFailure("Ambiguous schedule accepted")
             } catch GuideError.inconsistentClock {}
         }
-        print("PASS \(TimeZone.current.identifier) — shifted, UTC, JST, midnight, 24-hour schedules, ambiguous timestamps")
+        print("PASS \(TimeZone.current.identifier) — shifted, UTC, JST, midnight, 24-hour schedules, ambiguous timestamps, details, reminders")
     }
 }

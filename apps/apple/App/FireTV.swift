@@ -2383,6 +2383,7 @@ private struct GuidePanel: View {
     var openReminders: (() -> Void)?
     @ObservedObject private var reminders = Reminders.shared
     @State private var selectedStation: TokyoStation?
+    @State private var selectedShow: Listing?
 
     var body: some View {
         VStack(spacing: 4) {
@@ -2463,7 +2464,13 @@ private struct GuidePanel: View {
         .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
         .tint(.white)
         .buttonStyle(.plain)
-        .alert("リマインド", isPresented: Binding(get: { reminders.error != nil }, set: {
+        .sheet(item: $selectedShow) { show in
+            ProgramDetail(show: show, tv: tv, send: send)
+        }
+        .onChange(of: reminders.destination) { _, id in
+            if id != nil { selectedShow = nil }
+        }
+        .alert("リマインド", isPresented: Binding(get: { selectedShow == nil && reminders.error != nil }, set: {
             if !$0 { reminders.error = nil }
         })) {
             Button("閉じる") { reminders.error = nil }
@@ -2489,26 +2496,39 @@ private struct GuidePanel: View {
     private func row(_ station: TokyoStation, at now: Date, detail: Bool) -> some View {
         let schedule = StationSchedule(guide.listings, station: station, at: now)
         return VStack(alignment: .leading, spacing: 0) {
-            liveButton(station, live: schedule.live, at: now)
+            HStack(spacing: 0) {
+                liveButton(station, live: schedule.live, at: now)
+                if let live = schedule.live {
+                    Button { selectedShow = live } label: {
+                        Image(systemName: "info.circle").font(.body)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("\(live.title)の番組詳細")
+                }
+            }
             if detail {
                 upcomingShows(schedule.upcoming, at: now)
             } else if let next = schedule.upcoming.first {
                 Divider()
                 HStack(spacing: 0) {
+                    Button { selectedShow = next } label: {
+                        Text("次  \(GuideTime.display(next.start))  \(next.title)")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityHint("番組詳細を開きます")
                     Button { selectedStation = station } label: {
-                        HStack(spacing: 6) {
-                            Text("次  \(GuideTime.display(next.start))  \(next.title)")
-                                .foregroundStyle(.secondary).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Text("24時間").bold().fixedSize()
+                        HStack(spacing: 4) {
+                            Text("24時間").bold()
                             Image(systemName: "chevron.right")
                         }
-                        .font(.caption)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 44)
+                        .font(.caption).fixedSize()
+                        .padding(.horizontal, 6).frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .accessibilityHint("\(station.source.name)の24時間分の番組表を開きます")
+                    .accessibilityLabel("\(station.source.name)の24時間分の番組表")
                     ReminderBell(show: next)
                 }
             }
@@ -2528,10 +2548,17 @@ private struct GuidePanel: View {
                     if index == 0 || day != GuideTime.dayLabel(shows[index - 1].start, relativeTo: now) {
                         Text(day).bold().foregroundStyle(.mint).padding(.vertical, 4)
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(GuideTime.display(show.start)).monospacedDigit().foregroundStyle(.secondary)
-                        Text(show.title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
+                    HStack(spacing: 0) {
+                        Button { selectedShow = show } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(GuideTime.display(show.start)).monospacedDigit().foregroundStyle(.secondary)
+                                Text(show.title).font(.subheadline).multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityHint("番組詳細を開きます")
                         ReminderBell(show: show)
                     }
                     .padding(.vertical, 8)
@@ -2585,7 +2612,9 @@ private struct GuidePanel: View {
                   "ぶらり鉄道旅", "水辺の生きもの", "週末スポーツ", "星空散歩"]
     for (index, station) in TokyoStation.allCases.enumerated() {
         let end = now.addingTimeInterval(Double(8 + index * 5) * 60)
-        guide.listings.append(Listing(station: station, title: titles[index], start: end - 3600, end: end))
+        guide.listings.append(Listing(station: station, title: titles[index], start: end - 3600, end: end,
+                                      details: .init(summary: "今週は港町を訪ね、地元で親しまれる朝市を紹介します。",
+                                                     categories: ["情報", "旅"], cast: ["海野 葵", "山田 空"])))
         for slot in 0..<48 {
             let start = end + Double(slot) * 1800
             guide.listings.append(Listing(station: station, title: titles[(index + slot + 3) % titles.count],
