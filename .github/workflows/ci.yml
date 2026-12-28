@@ -23,6 +23,8 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     env:
       GOTOOLCHAIN: local
+      TVIA_TARGET: ''
+      TVIA_ADB: /usr/bin/false
       FIRETV_TARGET: ''
       FIRETV_ADB: /usr/bin/false
     defaults:
@@ -66,9 +68,12 @@ jobs:
         run: go test ./...
 
       - name: Build standalone CLI
-        run: CGO_ENABLED=0 go build -trimpath -o bin/firetv ./cmd/firetv
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o bin/tvia ./cmd/tvia
+          CGO_ENABLED=0 go build -trimpath -o bin/firetv ./cmd/firetv
       - name: Verify CLI without a device
         run: |
           ./bin/firetv --help
-          ./bin/firetv sequence home right:3 select --dry-run |
+          ./bin/tvia --help
+          ./bin/tvia sequence home right:3 select --dry-run |
             jq -e '.ok and .dry_run and ([.steps[].command] == ["home","right","right","right","select"])'

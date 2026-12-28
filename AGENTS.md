@@ -16,8 +16,8 @@ Go CLI と SwiftUI アプリが Go コアを共有する。Go のバージョン
 
 ## 実装の境界
 
-- `cmd/firetv` は引数・出力・終了値、`internal/adbexec` は外部 adb。CLI は `--target` または `FIRETV_TARGET` のみを使い、探索しない。stdout の JSON と終了値を維持し、変更時は [コマンドリファレンス](docs/commands.md) とテストを更新する。Xcode は不要。
-- `internal/firetv` は操作と観測を担当し、通信は注入する。Panasonic 固有処理は分離する。許可した操作を通信前に全件検証し、自由なシェル入力は受け付けない。接続確認と操作を分け、タイムアウト・送達不明時は別経路でも再送しない。送信成功と画面上の成功を区別する。
+- `cmd/tvia` と互換用の `cmd/firetv` は `internal/cli` で引数・出力・終了値を共有し、`internal/adbexec` で外部 adb を呼ぶ。接続先は `--target` または `TVIA_TARGET`（旧名 `FIRETV_TARGET`）のみを使い、探索しない。旧コマンドは新しい環境変数を参照しない。stdout の JSON と終了値を維持し、変更時は [コマンドリファレンス](docs/commands.md) とテストを更新する。Xcode は不要。
+- `internal/tvia` は操作と観測を担当し、通信は注入する。Panasonic 固有処理は分離する。許可した操作を通信前に全件検証し、自由なシェル入力は受け付けない。接続確認と操作を分け、タイムアウト・送達不明時は別経路でも再送しない。送信成功と画面上の成功を区別する。
 - `bridge/apple` は Go・Swift 間の契約、`apps/apple` は UI と端末通信。共有 API の変更は両側で検証し、破壊的変更は事前に移行案を共有する。
 - [Apple アプリ](apps/apple/README.md) の Bonjour は信頼できる LAN に限る。IP や履歴を総当たりせず、候補が曖昧ならユーザーに選択を求める。操作前に機種を確認し、手動切断・自動接続オフを尊重する。鍵は Keychain に保存し、初回の指紋照合と承認は本人が行う。
 
@@ -26,8 +26,8 @@ Go CLI と SwiftUI アプリが Go コアを共有する。Go のバージョン
 合成データと偽の通信（ADB・Bonjour・HTTPS）だけを使う。リポジトリ直下で実行する。
 
 ```sh
-unset FIRETV_TARGET FIRETV_HOST FIRETV_TEST TV_HOST DIAL_PIN_DIALOG TVIA_TIMING
-export FIRETV_ADB=/usr/bin/false
+unset TVIA_TARGET TVIA_HOST TVIA_TEST FIRETV_TARGET FIRETV_HOST FIRETV_TEST TV_HOST DIAL_PIN_DIALOG TVIA_TIMING
+export TVIA_ADB=/usr/bin/false FIRETV_ADB=/usr/bin/false
 gofmt -l .
 go mod tidy -diff
 go vet ./...

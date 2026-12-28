@@ -15,7 +15,7 @@
 
 ## オフラインでの再現
 
-[合成データのテスト](../internal/firetv/playback_evidence_test.go) で以下を確認できる。
+[合成データのテスト](../internal/tvia/playback_evidence_test.go) で以下を確認できる。
 
 - 全画面Viewだけがフォーカスされているとき、名前を指定した `assert-focus` は失敗し、後続の決定を送らない。
 - `ui.labels` が空でも、Goの `scanUI` はラベルなし・非フォーカスの可視ノードのIDを取得できる。実機のXMLにそのIDが含まれるかは別途調べる。

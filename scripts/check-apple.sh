@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-unset FIRETV_TARGET FIRETV_HOST FIRETV_TEST TVIA_TIMING
-export FIRETV_ADB=/usr/bin/false GOTOOLCHAIN=local GOWORK=off
+unset TVIA_TARGET TVIA_HOST TVIA_TEST FIRETV_TARGET FIRETV_HOST FIRETV_TEST TVIA_TIMING
+export TVIA_ADB=/usr/bin/false FIRETV_ADB=/usr/bin/false GOTOOLCHAIN=local GOWORK=off
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
 go version
@@ -12,7 +12,7 @@ xcodebuild -version
 apple="$PWD/apps/apple"
 for platform in macOS 'iOS Simulator'; do
     echo "Building for $platform"
-    xcodebuild -quiet -project "$apple/FireTV.xcodeproj" -scheme FireTV \
+    xcodebuild -quiet -project "$apple/Tvia.xcodeproj" -scheme Tvia \
         -configuration Debug -destination "generic/platform=$platform" \
         -derivedDataPath "$apple/build/DerivedData" \
         -onlyUsePackageVersionsFromResolvedFile \
@@ -25,7 +25,7 @@ echo "Archiving iOS Release without signing"
 
 cd "$apple"
 products=build/DerivedData/Build/Products/Debug
-core=Frameworks/FireTVCore.xcframework/macos-arm64
+core=Frameworks/TviaCore.xcframework/macos-arm64
 link=(-framework SystemConfiguration -lresolv)
 
 # Each suite has its own @main. Fail on new suites without a build recipe.
@@ -36,11 +36,11 @@ for source in Tests/*Tests.swift; do
         ConnectionTests)
             # Replace the app entry point and link the SwiftPM products from the macOS build.
             args=(-D CONNECTION_TESTS -I "$products" -I "$products/include"
-                -L "$products" -lFireTVCore "${link[@]}" "$products"/*.o App/*.swift) ;;
+                -L "$products" -lTviaCore "${link[@]}" "$products"/*.o App/*.swift) ;;
         GuideTimeTests) args=(App/ProgramGuide.swift) ;;
         HTTPSRemoteTests) args=(App/{ProgramGuide,RemoteAction,HTTPSRemote}.swift) ;;
         RemoteActionTests)
-            args=(-I "$core/Headers" -L "$core" -lFireTVCore "${link[@]}"
+            args=(-I "$core/Headers" -L "$core" -lTviaCore "${link[@]}"
                 App/{ProgramGuide,RemoteAction,Probe}.swift) ;;
         VIERATunerTests) args=(App/VIERATuner.swift) ;;
         *) echo "Unknown Swift test suite: $suite" >&2; exit 1 ;;

@@ -1,17 +1,19 @@
 # コマンドリファレンス
 
-このページは外部の `adb` を使う `firetv` CLIのリファレンス。AppleアプリのHTTPS登録や自動復旧は[アプリの手順](../apps/apple/README.md#httpsリモコン)、DIALとHTTPSの単独検証は[`dialpoc`](../cmd/dialpoc/README.md)を参照。
+このページは外部の `adb` を使う `tvia` CLIのリファレンス。AppleアプリのHTTPS登録や自動復旧は[アプリの手順](../apps/apple/README.md#httpsリモコン)、DIALとHTTPSの単独検証は[`dialpoc`](../cmd/dialpoc/README.md)を参照。
+
+接続先は `--target`、`TVIA_TARGET`、`FIRETV_TARGET` の順に選ぶ。ADBの指定は `TVIA_ADB`、`FIRETV_ADB` の順。新変数を空にした場合も旧変数には戻らない。旧コマンド `firetv`（`cmd/firetv`）は従来どおり `--target` と `FIRETV_*` のみを使う。JSON出力の形式と終了値は共通。
 
 以下は独立した使用例。上から順に実行する必要はない。
 
 ```sh
-./bin/firetv status
-./bin/firetv inspect
-./bin/firetv launch recordings --wait 2 --after ui
-./bin/firetv down --after ui
-./bin/firetv tv --after ui
-./bin/firetv channel 1 --wait 1.7 --after ui
-./bin/firetv search 'シナぷしゅ' --wait 5 --after inspect
+./bin/tvia status
+./bin/tvia inspect
+./bin/tvia launch recordings --wait 2 --after ui
+./bin/tvia down --after ui
+./bin/tvia tv --after ui
+./bin/tvia channel 1 --wait 1.7 --after ui
+./bin/tvia search 'シナぷしゅ' --wait 5 --after inspect
 ```
 
 | コマンド | 内容 |
@@ -49,7 +51,7 @@
 | open SERVICE:ID | リンクの処理先を確認し、対象アプリにVIEW Intentを送る。再生が始まる場合がある |
 | search '検索語' | YouTube検索URIの試行。プロフィール選択以降は未検証 |
 
-操作後は既定で status。--after none / app / media / focus / broadcast / overview / observe / status / ui / screenshot / inspect で変更できる。--wait は操作後の待機秒数（既定0.8、0〜30）。--timeout は各ADB呼び出しの上限秒数（既定15、最大120）。複数回分の合計はこれを超える。設定は --target または FIRETV_TARGET に所有する対象テレビのプライベートIPv4:ポートを指定する。ADBは FIRETV_ADB でパス変更可。対象を探索しない。IP再割当て時には接続先を確認する。
+操作後は既定で status。--after none / app / media / focus / broadcast / overview / observe / status / ui / screenshot / inspect で変更できる。--wait は操作後の待機秒数（既定0.8、0〜30）。--timeout は各ADB呼び出しの上限秒数（既定15、最大120）。複数回分の合計はこれを超える。設定は --target または TVIA_TARGET に所有する対象テレビのプライベートIPv4:ポートを指定する。ADBは TVIA_ADB でパス変更可。対象を探索しない。IP再割当て時には接続先を確認する。
 
 出力は常にJSON（--json も可。ヘルプ・構文エラーは標準のテキスト）。終了値0はコマンド処理完了、1は取得・実行エラー、2は構文エラー。connected は操作前の接続確認結果。delivery が sent でもテレビでの効果は別途確認する。unknown は送信有無不明。自動再送せず、まず状態だけ確認する。launch の後に前面アプリを観測する場合は foreground_matches を見る。status_error、ui_error、image_error は個別の失敗。inspect で image が null でも ui があれば利用できる。画像のみ要求して失敗した場合は終了値1でも他の状態を返す。画像がある場合も黒画面や一部分のみの場合がある。image.path は本人のみ読める一時ファイルで、不要になれば削除する。
 
@@ -84,10 +86,10 @@ ui.recordings は表示範囲のみ。date はテレビ表示どおりで年な�
 YouTubeは英数字とハイフン、アンダースコアからなる11文字。Netflixは先頭が0でない1〜12桁の数字。URLや任意のシェル引数は指定できない。
 
 ```sh
-./bin/firetv resolve youtube:abcDEF_1-23
-./bin/firetv resolve netflix:12345678
-./bin/firetv resolve netflix:watch:12345678
-./bin/firetv sequence open:youtube:abcDEF_1-23 wait-app:youtube --dry-run
+./bin/tvia resolve youtube:abcDEF_1-23
+./bin/tvia resolve netflix:12345678
+./bin/tvia resolve netflix:watch:12345678
+./bin/tvia sequence open:youtube:abcDEF_1-23 wait-app:youtube --dry-run
 ```
 
 - `resolve` はADBで `cmd package resolve-activity --brief` を実行し、対象アプリに限定した `android.intent.action.VIEW` の処理先を返す。正常時は resolved と component を確認する。該当なしや別パッケージの場合は終了値1で停止する。
@@ -98,7 +100,7 @@ YouTubeは英数字とハイフン、アンダースコアからなる11文字�
 ## YouTubeの再生推定
 
 ```sh
-./bin/firetv playback 'youtube:架空の動画'
+./bin/tvia playback 'youtube:架空の動画'
 ```
 
 [Phase 6Aの比較結果](phase6a.md)をもとにした読み取り専用の推定。新コマンドは合成データで検証済み、実機未確認。リンク送信、キー入力、画像取得は行わない。TITLE は空白だけを除く1〜300文字で、改行不可。タイトルの照合は手元で行う。
@@ -129,13 +131,13 @@ YouTubeは英数字とハイフン、アンダースコアからなる11文字�
 
 ## sequence
 
-`firetv sequence STEP... [--interval 秒] [--after 種類] [--wait 秒] [--timeout 秒] [--dry-run]`
+`tvia sequence STEP... [--interval 秒] [--after 種類] [--wait 秒] [--timeout 秒] [--dry-run]`
 
 ```sh
-./bin/firetv sequence power:on tv channel:5 volume:3 --dry-run
-./bin/firetv sequence home right:3 select --interval 0.3 --dry-run
-./bin/firetv sequence launch:youtube wait-app:youtube wait:2 ui --dry-run
-./bin/firetv sequence tv channel:1 --after inspect --dry-run
+./bin/tvia sequence power:on tv channel:5 volume:3 --dry-run
+./bin/tvia sequence home right:3 select --interval 0.3 --dry-run
+./bin/tvia sequence launch:youtube wait-app:youtube wait:2 ui --dry-run
+./bin/tvia sequence tv channel:1 --after inspect --dry-run
 ```
 
 `--dry-run` は接続先不要で、展開後の手順をJSONで返す。ADBは起動しない。実行するときだけ外す。実機の状態や音量範囲、アプリの有無は事前検証できない。
@@ -167,9 +169,9 @@ YouTubeは英数字とハイフン、アンダースコアからなる11文字�
 ## observe の判定と出力
 
 ```sh
-./bin/firetv observe
-./bin/firetv right --after observe
-./bin/firetv sequence launch:youtube wait-app:youtube --after observe
+./bin/tvia observe
+./bin/tvia right --after observe
+./bin/tvia sequence launch:youtube wait-app:youtube --after observe
 ```
 
 最初に status を取得し、アプリの別名を app に、判定結果を observation に返す。観測時にキー入力は行わない。アプリ名で取得方法を固定しない。
@@ -200,10 +202,10 @@ YouTubeは英数字とハイフン、アンダースコアからなる11文字�
 
 ```sh
 # 録画一覧の表示を待ち、リストにフォーカスがあることを確認する
-./bin/firetv sequence launch:recordings wait-app:recordings wait-text:録画一覧 assert-focus-id:rec_list_focus --after focus
+./bin/tvia sequence launch:recordings wait-app:recordings wait-text:録画一覧 assert-focus-id:rec_list_focus --after focus
 
 # 決定の前に、フォーカス中のラベルを新たに確認する手順をプレビュー
-./bin/firetv sequence wait-text:キッズ assert-focus:キッズ select --dry-run
+./bin/tvia sequence wait-text:キッズ assert-focus:キッズ select --dry-run
 ```
 
 - ラベルは text、空なら content-desc を使う。大文字・小文字や空白を区別する。空白を含む場合は `'assert-focus:My Profile'` のように手順全体を引用する。条件の値は空白だけの文字列を除く1〜300文字。正規表現やシェルとして解釈しない。

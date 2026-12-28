@@ -7,7 +7,7 @@ Control a Fire TV from an iPhone, iPad, Mac or terminal. Tvia includes a SwiftUI
 | Start here | What you can do | Connection |
 |---|---|---|
 | [Apple remote](#apple-remote) | Navigate with the D-pad, adjust volume, control playback and launch apps | Built-in ADB client with optional PIN-paired HTTPS |
-| [`firetv` CLI](#install-the-cli) | Send keys, run sequences and inspect the screen or playback state as JSON | External `adb` on the computer |
+| [`tvia` CLI](#install-the-cli) | Send keys, run sequences and inspect the screen or playback state as JSON | External `adb` on the computer |
 
 The experimental Apple app currently accepts only the **Panasonic VIERA TV-55Z95A** (model code `AFTTOR001`), tested on Fire OS 8. The CLI can target other Fire TV devices. Key handling, app availability and screen capture vary by model.
 
@@ -25,9 +25,9 @@ The HTTPS API is unofficial. Mac and iPhone tests confirmed PIN pairing, reuse a
 
 ## Install the CLI
 
-The `firetv` command is a single Go binary. It uses ADB for all TV operations, even if you paired the Apple app. You can develop the CLI without Xcode.
+The `tvia` command is a single Go binary. It uses ADB for all TV operations, even if you paired the Apple app. You can develop the CLI without Xcode.
 
-**You need `adb` on your computer to control the TV or read its state.** `go install` does not install `adb`. You can use `firetv --help` and preview sequences with `--dry-run` without it.
+**You need `adb` on your computer to control the TV or read its state.** `go install` does not install `adb`. You can use `tvia --help` and preview sequences with `--dry-run` without it.
 
 Run `adb version` to check whether it's installed. If the command is missing, install [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools). On macOS with Homebrew, run the following command.
 
@@ -38,48 +38,50 @@ brew install --cask android-platform-tools
 With [Go](go.mod) installed, run this command to install or update the CLI.
 
 ```sh
-go install github.com/nhosoya/tvia/cmd/firetv@latest
+go install github.com/nhosoya/tvia/cmd/tvia@latest
 ```
 
-Add your Go binary directory to PATH and run `firetv --help` to check the installation.
+Add your Go binary directory to PATH and run `tvia --help` to check the installation.
 
 ## Connect to your TV
 
 1. Enable ADB debugging on a Fire TV you own. Connect the computer and TV to the same trusted network.
-2. Replace the placeholder below with the TV's private IPv4 address and ADB port. Approve the computer on the TV if prompted, then rerun `firetv connect`.
+2. Replace the placeholder below with the TV's private IPv4 address and ADB port. Approve the computer on the TV if prompted, then rerun `tvia connect`.
 
 ```sh
-export FIRETV_TARGET='<TV_IP>:5555'
-firetv connect
-firetv app
+export TVIA_TARGET='<TV_IP>:5555'
+tvia connect
+tvia app
 ```
 
-The CLI checks the connection before each command and never scans the network. Use `--target` to override the target for one invocation. Set `FIRETV_ADB` to an executable path to override the default lookup in `/opt/homebrew/bin/adb` and PATH.
+Existing scripts can still install `github.com/nhosoya/tvia/cmd/firetv` and use `FIRETV_TARGET` and `FIRETV_ADB`. The new `tvia` command uses these as fallbacks when the corresponding `TVIA_*` variables are unset.
+
+The CLI checks the connection before each command and never scans the network. Use `--target` to override the target for one invocation. Set `TVIA_ADB` to an executable path to override the default lookup in `/opt/homebrew/bin/adb` and PATH.
 
 ## Check the current state
 
 | Command | Result |
 |---|---|
-| `firetv app` | Foreground package and activity. Use this for quick checks. |
-| `firetv apps` | Installed packages and supported launch aliases |
-| `firetv media` | Active media sessions. A video title may appear in `description`. |
-| `firetv status` | Foreground app and its media sessions |
-| `firetv observe` | UI data for an agent, with a temporary PNG when needed |
-| `firetv overview` | Status plus power, volume and the app alias when known |
-| `firetv focus` / `firetv ui` | Focused element or visible UI labels and selection |
-| `firetv screenshot` / `firetv inspect` | Temporary PNG path and status. Inspect also collects UI data. |
+| `tvia app` | Foreground package and activity. Use this for quick checks. |
+| `tvia apps` | Installed packages and supported launch aliases |
+| `tvia media` | Active media sessions. A video title may appear in `description`. |
+| `tvia status` | Foreground app and its media sessions |
+| `tvia observe` | UI data for an agent, with a temporary PNG when needed |
+| `tvia overview` | Status plus power, volume and the app alias when known |
+| `tvia focus` / `tvia ui` | Focused element or visible UI labels and selection |
+| `tvia screenshot` / `tvia inspect` | Temporary PNG path and status. Inspect also collects UI data. |
 
-UI and image capture can take several seconds. Use `--timings` to see the cost of individual ADB calls. For example, with [jq](https://jqlang.org/) installed, try `firetv overview --timings | jq '{power, package, volume, elapsed_ms}'`.
+UI and image capture can take several seconds. Use `--timings` to see the cost of individual ADB calls. For example, with [jq](https://jqlang.org/) installed, try `tvia overview --timings | jq '{power, package, volume, elapsed_ms}'`.
 
-**Panasonic VIERA** supports additional observations. `firetv broadcast` reads a transient program banner and may return `null`. `firetv ui` can read visible recording rows. Live TV and recordings may return empty screenshots. In that case, check `ui` and `image_error` in the inspect result.
+**Panasonic VIERA** supports additional observations. `tvia broadcast` reads a transient program banner and may return `null`. `tvia ui` can read visible recording rows. Live TV and recordings may return empty screenshots. In that case, check `ui` and `image_error` in the inspect result.
 
 ### Observe a screen with an AI agent
 
 ```sh
-firetv observe --timings
+tvia observe --timings
 ```
 
-Check `observation.method`. For `ui`, read `observation.ui`. For `screenshot`, open the local PNG at `observation.image.path` with a vision-capable agent. The CLI does not perform OCR or upload images. Delete the file after use. Use `firetv ui` if screenshots must never be taken.
+Check `observation.method`. For `ui`, read `observation.ui`. For `screenshot`, open the local PNG at `observation.image.path` with a vision-capable agent. The CLI does not perform OCR or upload images. Delete the file after use. Use `tvia ui` if screenshots must never be taken.
 
 A solid-color PNG produces `image_error: uniform_image`. For an unlabeled button, `focus.text_source: descendant` indicates that its label came from a child element. Stop on `standby`, `unavailable`, or an ambiguous selection. End the sequence at `observe` if an agent needs to decide what happens next. The CLI will otherwise continue automatically after a successful step.
 
@@ -88,30 +90,30 @@ A solid-color PNG produces `image_error: uniform_image`. For an unlabeled button
 The following examples change the TV screen. Run them individually when the TV is available.
 
 ```sh
-firetv home --after app
-firetv launch youtube --wait 2 --after status
+tvia home --after app
+tvia launch youtube --wait 2 --after status
 ```
 
 ### Launch apps and open links
 
-Use `firetv launch ALIAS` with `youtube`, `netflix`, `primevideo`, `tver`, `unext`, `disneyplus`, `myviera`, `hulu`, `abema`, `silk`, `nordvpn`, `recordings` or `live`. The same aliases work with `wait-app` and `assert-app`. Availability depends on the device.
+Use `tvia launch ALIAS` with `youtube`, `netflix`, `primevideo`, `tver`, `unext`, `disneyplus`, `myviera`, `hulu`, `abema`, `silk`, `nordvpn`, `recordings` or `live`. The same aliases work with `wait-app` and `assert-app`. Availability depends on the device.
 
 Check whether the installed app handles a link without opening it. These sample IDs are placeholders.
 
 ```sh
-firetv resolve youtube:abcDEF_1-23
-firetv resolve netflix:12345678
-firetv resolve netflix:watch:12345678
+tvia resolve youtube:abcDEF_1-23
+tvia resolve netflix:12345678
+tvia resolve netflix:watch:12345678
 ```
 
 Replace `resolve` with `open` and use a real ID to send the link. **YouTube and Netflix watch links may start playback.** A Netflix title link targets the details page. A matching handler cannot guarantee that the app will load a specific video. Profile selection or sign-in may still be required.
 
-Use `firetv playback 'youtube:Example title'` to [estimate playback](docs/commands.md#youtubeの再生推定) without sending input. It returns `likely_playing` or `unknown`. The command has only been tested with synthetic data.
+Use `tvia playback 'youtube:Example title'` to [estimate playback](docs/commands.md#youtubeの再生推定) without sending input. It returns `likely_playing` or `unknown`. The command has only been tested with synthetic data.
 
 ### Run a sequence
 
 ```sh
-firetv sequence home right:3 --after focus --dry-run
+tvia sequence home right:3 --after focus --dry-run
 ```
 
 This validates the entire sequence and prints four planned steps, Home followed by three Right presses. It works without ADB or a target. Remove `--dry-run` only when you intend to control the TV.
@@ -119,8 +121,8 @@ This validates the entire sequence and prints four planned steps, Home followed 
 These examples send commands to the TV.
 
 ```sh
-firetv sequence launch:youtube wait-app:youtube wait:1 --after focus
-firetv sequence right:2 left --interval 0.3 --after ui
+tvia sequence launch:youtube wait-app:youtube wait:1 --after focus
+tvia sequence right:2 left --interval 0.3 --after ui
 ```
 
 Use a space for a single command's argument and a colon inside a sequence. `wait-app` checks the foreground package. It cannot tell when the app has finished loading. Use `--after none` to skip the final observation.
@@ -130,10 +132,10 @@ Use a space for a single command's argument and a colon inside a sequence. `wait
 `wait-*` polls until a match. `assert-*` checks once and stops the sequence on a mismatch. Both support app aliases (`app`), UI labels (`text`), focused labels (`focus`) and focused resource IDs (`focus-id`). Labels match exactly. Use `--timeout` to bound each condition, including ADB time.
 
 ```sh
-firetv sequence launch:recordings wait-app:recordings wait-text:録画一覧 assert-focus-id:rec_list_focus --dry-run
+tvia sequence launch:recordings wait-app:recordings wait-text:録画一覧 assert-focus-id:rec_list_focus --dry-run
 ```
 
-This VIERA example waits for the recording list label and checks its focus ID. Check `steps` for `matched`, `attempts` and the last observation. Use labels reported by `firetv ui`. During testing, YouTube exposed no labels, so text conditions timed out.
+This VIERA example waits for the recording list label and checks its focus ID. Check `steps` for `matched`, `attempts` and the last observation. Use labels reported by `tvia ui`. During testing, YouTube exposed no labels, so text conditions timed out.
 
 ## Automate safely
 
@@ -147,8 +149,8 @@ This VIERA example waits for the recording list label and checks its focus ID. C
 ```sh
 git clone https://github.com/nhosoya/tvia.git
 cd tvia
-go build -o bin/firetv ./cmd/firetv
-./bin/firetv --help
+go build -o bin/tvia ./cmd/tvia
+./bin/tvia --help
 ```
 
 [Go modules](go.mod), mise and CI share the Go version declared in `go.mod`. From the repository root, review [mise.toml](mise.toml) before trusting it.
@@ -156,7 +158,7 @@ go build -o bin/firetv ./cmd/firetv
 ```sh
 mise trust
 mise install
-mise exec -- go build -o bin/firetv ./cmd/firetv
+mise exec -- go build -o bin/tvia ./cmd/tvia
 ```
 
 With Go on PATH, run the offline checks. Tests use a fake ADB and synthetic fixtures.
@@ -168,7 +170,7 @@ go vet ./...
 go test ./...
 ```
 
-Keep argument parsing and output in `cmd/firetv`, device operations in `internal/firetv`, and VIERA-specific parsing in `panasonic.go`. Update tests and documentation when changing commands.
+Keep argument parsing and output in `internal/cli`, device operations in `internal/tvia`, and VIERA-specific parsing in `panasonic.go`. Update tests and documentation when changing commands.
 
 [CI](.github/workflows/ci.yml) tests Linux and macOS, builds the CLI and checks its dry-run JSON. Linux also runs `go test -race -cover ./...`. [Dependabot](.github/dependabot.yml) checks Go modules and GitHub Actions weekly. When changing an action, run [gh actions-lock](https://github.com/github/gh-actions-lock) and `gh actions-lock --verify`, then commit the workflow and lockfile together.
 

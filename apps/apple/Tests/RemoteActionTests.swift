@@ -1,6 +1,6 @@
-// Run from apps/apple after building FireTVCore.xcframework. See README.md.
+// Run from apps/apple after building TviaCore.xcframework. See README.md.
 import Foundation
-import FireTVCore
+import TviaCore
 
 @main enum RemoteActionTests {
     static func main() async throws {
@@ -27,7 +27,7 @@ import FireTVCore
         let actions = keys + numbers + TVApp.allCases.map(RemoteAction.launch)
         precondition(Set(actions.map(\.rawValue)).count == actions.count)
         for action in actions { try await check(action) }
-        print("Verified \(actions.count) remote commands against FireTVCore")
+        print("Verified \(actions.count) remote commands against TviaCore")
     }
 
     // Feed only synthetic responses. Never open a connection or execute a shell.

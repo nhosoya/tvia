@@ -56,7 +56,7 @@ enum RemoteAction: Equatable {
         }
     }
 
-    // Keep this allowlist in sync with internal/firetv/client.go.
+    // Keep this allowlist in sync with internal/tvia/client.go.
     private var definition: (label: String, code: Int?, token: String) {
         switch self {
         case .connect: ("接続する", nil, "connect")

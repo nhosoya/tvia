@@ -2,8 +2,8 @@
 # Xcode Cloud runs this before resolving the project's local XCFramework.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-unset FIRETV_TARGET FIRETV_HOST FIRETV_TEST TV_HOST DIAL_PIN_DIALOG TVIA_TIMING
-export FIRETV_ADB=/usr/bin/false GOWORK=off
+unset TVIA_TARGET TVIA_HOST TVIA_TEST FIRETV_TARGET FIRETV_HOST FIRETV_TEST TV_HOST DIAL_PIN_DIALOG TVIA_TIMING
+export TVIA_ADB=/usr/bin/false FIRETV_ADB=/usr/bin/false GOWORK=off
 
 # Let Go's verified toolchain downloader select the exact go.mod version.
 # build-apple-core.sh uses GOTOOLCHAIN=local and GOPROXY=off afterwards.

@@ -361,6 +361,13 @@ private actor Links {
     }
 
     static func main() async throws {
+        let legacy = LaunchOptions(["FIRETV_HOST": "old", "FIRETV_TEST": "navigation"])
+        precondition(legacy.host == "old" && legacy.test == "navigation")
+        let modern = LaunchOptions(["TVIA_HOST": "new", "TVIA_TEST": "navigation", "FIRETV_HOST": "old"])
+        precondition(modern.host == "new" && modern.test == "navigation")
+        precondition(LaunchOptions(["TVIA_HOST": "new", "FIRETV_TEST": "navigation"]).test == nil)
+        precondition(LaunchOptions(["TVIA_TEST": "navigation", "FIRETV_HOST": "old"]).host == nil)
+
         let name = "TviaTests-" + UUID().uuidString
         let store = UserDefaults(suiteName: name)!
         defer { store.removePersistentDomain(forName: name) }

@@ -8,7 +8,7 @@ SwiftUIアプリはGoコアの操作計画を共有し、[対応する操作](..
 
 旧プロトタイプの9テストと両実装を比較する37ケースの通過を確認し、Goに一本化した。旧コマンドの回帰テストは `cmd/firetv/compat_test.go` で維持する。
 
-- Goの標準ライブラリで外部プロセス、タイムアウト、XML、JSONを扱える。現状の引数には flag で足りるためCobraは保留。CLI入出力を cmd/firetv に、外部プロセスと観測・操作を internal/firetv に置き、将来はMCPからも操作部分を呼び出せるようにする。
+- Goの標準ライブラリで外部プロセス、タイムアウト、XML、JSONを扱える。現状の引数には flag で足りるためCobraは保留。CLI入出力を internal/cli に、外部プロセスと観測・操作を internal/tvia に置き、将来はMCPからも操作部分を呼び出せるようにする。
 - 利用するPCでソースからビルドする。adbの導入は別途必要。
 - 旧版との違いとして不正な引数を接続前に拒否する。最初の接続確認がタイムアウトまたは未認証なら停止する。オフラインなら指定先だけに接続し再確認する。操作の自動再送は禁止。
 
@@ -21,10 +21,10 @@ TV-55Z95Aの付属リモコン図と公式取扱説明書を照合し、出典�
 ## Phase 3 — sequence（Go版に実装済み）
 
 ```sh
-firetv sequence tv channel:6 volume:4 --dry-run
-firetv sequence home right:3 select --interval 0.2 --after ui
-firetv sequence launch:youtube wait-app:youtube wait:2 status
-firetv sequence tv channel:1 --after inspect
+tvia sequence tv channel:6 volume:4 --dry-run
+tvia sequence home right:3 select --interval 0.2 --after ui
+tvia sequence launch:youtube wait-app:youtube wait:2 status
+tvia sequence tv channel:1 --after inspect
 ```
 
 1. 全トークンを型付きの手順に変換し、別名、引数、回数、時間、操作総数を検証する。方向キーの数値は回数、channelとvolumeは値。待機と間隔は秒。未対応操作やシェル断片は拒否する。dry-run は接続不要で展開後の手順を返す。

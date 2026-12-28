@@ -1,8 +1,8 @@
 # Tvia • Apple向け実機検証版
 
-SwiftUIとGoコアを使用するmacOS・iOS・iPadOS向けの検証用アプリ。Apple Silicon Mac、Go 1.27.5、Xcode 27.3でビルド確認済み。最低バージョンはmacOS 14、iOS 17。arm64のみ。
+SwiftUIとGoコアを使用するmacOS・iOS・iPadOS向けの検証用アプリ。開発環境はApple Silicon Mac、Go 1.27.5、Xcode 27.3。最低バージョンはmacOS 14、iOS 17。arm64のみ。
 
-アプリ名は Tvia、バンドルIDは `com.nhosoya.tvia`。旧版の FireTV とは別のアプリとしてインストールされ、接続履歴やADB鍵は引き継がない。Xcodeのプロジェクト名とスキーム名は FireTV のまま。
+アプリ名は Tvia、バンドルIDは `com.nhosoya.tvia`。旧版の FireTV とは別のアプリとしてインストールされ、接続履歴やADB鍵は引き継がない。プロジェクト・ターゲット・共有スキームは `Tvia`。今回の改名で既存のTviaのバンドルID、設定キー、Keychain識別子は変わらない。
 
 ## Apple CIとローカル検証
 
@@ -14,7 +14,7 @@ Apple Silicon Macでリポジトリのルートから同じ検証を実行する
 ./scripts/check-apple.sh
 ```
 
-XCFrameworkを再生成し、macOSとiOS Simulator向けのDebugビルドと、配布時と同じ `FireTV` スキームのiOS Releaseアーカイブを署名なしで作成する。アプリは起動しない。macOS上でConnectionTests（自己診断7項目を含む）、GuideTimeTests、HTTPSRemoteTests、RemoteActionTests、VIERATunerTestsを合成データで実行する。実機、署名用チーム、テレビの認証情報は不要。
+XCFrameworkを再生成し、macOSとiOS Simulator向けのDebugビルドと、配布時と同じ `Tvia` スキームのiOS Releaseアーカイブを署名なしで作成する。アプリは起動しない。macOS上でConnectionTests（自己診断7項目を含む）、GuideTimeTests、HTTPSRemoteTests、RemoteActionTests、VIERATunerTestsを合成データで実行する。実機、署名用チーム、テレビの認証情報は不要。
 
 新しいテストは `Tests/*Tests.swift` に置き、スクリプトの `case` にコンパイル手順を追加する。未登録のテストがあればCIは失敗する。
 
@@ -22,22 +22,12 @@ XCFrameworkを再生成し、macOSとiOS Simulator向けのDebugビルドと、�
 
 初回は手動の **Build** だけを試す。TestFlightへの配布は引き続きGitHub Actionsが担当する。Xcode Cloudの試験中も、この共有スキームを含む変更をmainに取り込むと既存の自動配布が動く。
 
-### 初回の設定
+### 改名後のビルド確認
 
-1. Apple Silicon Macで試験用ブランチを開く。既存の作業を残す場合は、リポジトリ直下から次のコマンドで別の作業領域を作る。
-
-   ```sh
-   git fetch origin codex/xcode-cloud-trial
-   git worktree add --track -b codex/xcode-cloud-trial ../tvia-cloud-trial origin/codex/xcode-cloud-trial
-   cd ../tvia-cloud-trial
-   ./scripts/build-apple-core.sh
-   open apps/apple/FireTV.xcodeproj
-   ```
-
-2. XcodeのApple AccountでTviaの開発チームを選ぶ。必要に応じてGit管理外の `apps/apple/Local.xcconfig` に `DEVELOPMENT_TEAM` を設定する。バンドルIDは `com.nhosoya.tvia` のままにする。
-3. Xcodeの **Product → Xcode Cloud → Create Workflow** から既存のTviaを選び、GitHubの `nhosoya/tvia` へのアクセスを承認する。利用枠を確認し、有料プランへの変更は行わない。
-4. ワークフロー名を `Tvia iOS Trial` とし、プロジェクト `apps/apple/FireTV.xcodeproj`、共有スキーム `FireTV`、Xcode 27.2（または互換のiOS 27 SDK搭載版）を指定する。自動開始条件を外し、アクションは **Build / iOS** だけにする。Archive、TestFlight配布、外部PRからの実行は設定しない。署名用の秘密情報をコピーする必要はない。
-5. 手動実行でブランチ `codex/xcode-cloud-trial` を明示する。試験用設定はmainにはない。ビルドログでGoのバージョン、番組表テストの `PASS`、iOSビルド成功を確認し、App Store Connectで消費時間を記録する。
+1. 改名を含むブランチで `./scripts/build-apple-core.sh` を実行して `TviaCore.xcframework` を生成し、`apps/apple/Tvia.xcodeproj` を開く。旧プロジェクト配下に未コミットの変更やXcode Cloudのmanifestがある場合は別の作業領域を使い、内容を確認してから移行する。
+2. `codex/xcode-cloud-trial` の `ed2c056` は改名前の構成でビルド済み。既存のワークフローは旧パスと旧スキームを参照している可能性がある。試験用に別ワークフローを用意し、既存のTvia（`com.nhosoya.tvia`）、プロジェクト `apps/apple/Tvia.xcodeproj`、共有スキーム `Tvia`、iOS 27 SDK搭載のXcodeを指定する。
+3. 自動開始条件を外し、アクションは **Build / iOS** だけにする。Archive、TestFlight配布、外部PRからの実行は設定しない。署名用の秘密情報をコピーする必要はない。
+4. 改名後のブランチを手動実行し、ビルドログでGoのバージョン、番組表テストの `PASS`、iOSビルド成功を確認する。既存のワークフローや必須チェックの切り替えは結果を確認してから行う。
 
 ### 初回ビルドの範囲
 
@@ -76,20 +66,21 @@ OpenSSL 4で作成したP12はランナー上でmacOSが読み込める形式に
 
 ```sh
 ./scripts/build-apple-core.sh
-open apps/apple/FireTV.xcodeproj
+open apps/apple/Tvia.xcodeproj
 ```
 
 - SwiftADBは試験用に 1044bec に固定。初回はSwiftPMが依存関係を取得する。CLIのビルドには不要。
 - 実機ではXcodeのApple Accountsに登録した開発チームを使用する。apps/apple/Local.xcconfig に DEVELOPMENT_TEAM = 自分のチームID を記載し、必要なら PRODUCT_BUNDLE_IDENTIFIER も設定する。このファイルはGit管理外。プロジェクトの署名画面を直接変更した場合は識別子をコミットしない。
-- Macではスキーム「FireTV」、実行先「My Mac」を選び、⌘Rで起動する。起動時にテレビへの接続が始まるため、開発中は実機利用の範囲を先に確認する。ビルドだけなら⌘B。「自己診断」の7項目は合成データを使用する。
+- Macではスキーム「Tvia」、実行先「My Mac」を選び、⌘Rで起動する。起動時にテレビへの接続が始まるため、開発中は実機利用の範囲を先に確認する。ビルドだけなら⌘B。「自己診断」の7項目は合成データを使用する。
 - macOS・iOS・iPadOSでは自動接続が初期状態で有効。信頼できるLANでローカルネットワークへのアクセスを許可する。起動・復帰時の接続方法は下記を参照。手入力はプライベートIPv4、ADBポートは5555。操作対象はTV-55Z95Aのモデル応答 AFTTOR001 に限定する。
 - ADB鍵は端末ごとにキーチェーンに保存する。初回は自分のテレビとアプリの指紋が一致することを確認し、継続利用する場合はテレビで「常に許可」を選ぶ。MacとiPhoneは別々に承認する。未接続時に「自動接続」をオフにできる。「接続鍵と履歴を削除」はテレビ側の許可リストには影響しない。
-- 自動試験は実機使用許可がある場合だけ使用する。起動時に FIRETV_HOST に対象IP、FIRETV_TEST に navigation を同時に渡すと接続後にホーム→右→左を実行する。ホームが前面でなければ後続を中止する。端末情報や起動引数は共有スキームに保存しない。
+- 起動時の環境変数は `TVIA_HOST` と `TVIA_TEST` を使う。両方が未設定のときだけ、従来の `FIRETV_HOST` と `FIRETV_TEST` の組を使う。
+- 自動試験は実機使用許可がある場合だけ使用する。起動時に TVIA_HOST に対象IP、TVIA_TEST に navigation を同時に渡すと接続後にホーム→右→左を実行する。ホームが前面でなければ後続を中止する。端末情報や起動引数は共有スキームに保存しない。
 
 ## 起動と再接続
 
 - 起動直後からリモコンを表示する。テレビを確認するまで操作は無効で、接続前の入力は保存しない。登録済みならDIALとHTTPSを並行照合し、両方が一致した時点からHTTPSで操作できる。前面アプリは「…」から更新できる。
-- 起動時はローカル起動設定の FIRETV_HOST を優先し、指定がなければ直近に機種を確認したIPだけに直接接続する。復帰時は利用可能なADB接続を再利用する。手動で中止・切断した場合は同じセッションの復帰時に接続しない。
+- 起動時はローカル起動設定の TVIA_HOST を優先し、指定がなければ直近に機種を確認したIPだけに直接接続する。復帰時は利用可能なADB接続を再利用する。手動で中止・切断した場合は同じセッションの復帰時に接続しない。
 - 前回IPへの自動接続と「再接続」はADB認証を2秒、通信開始から機種確認までを合計3秒で打ち切る。初回と、前回IPへの通信に失敗した場合にBonjourで最大3秒検索する。失敗したIPを自動で再試行しない。IPが変わったときは保存したBonjourの識別情報と一致する候補が一つだけなら接続する。候補を特定できない場合は「接続設定」で選ぶ。
 - 「接続設定」から検索、履歴選択、IP入力、自動接続の変更ができる。再認証が必要な場合はここから手動で接続し、テレビと指紋を照合する。手動接続と初回認証には最大180秒を確保する。
 - ローカルで TVIA_TIMING=1 を指定すると、並行照合完了、ADBへの切り替え開始、機種確認完了、必要時のADB接続などの所要時間を標準出力に出す。アプリ起動から初回描画までの時間は含まない。
@@ -157,18 +148,18 @@ build/HTTPSRemoteTests
 XCFramework生成後、リポジトリのルートから実行する。専用の一時的な設定と模擬したBonjour、ADB、HTTPSを使い、実機の鍵や接続先は使わない。自己診断7項目も実行する。
 
 ```sh
-unset FIRETV_TARGET FIRETV_HOST FIRETV_TEST TVIA_TIMING
-export FIRETV_ADB=/usr/bin/false
+unset TVIA_TARGET TVIA_HOST TVIA_TEST FIRETV_TARGET FIRETV_HOST FIRETV_TEST TVIA_TIMING
+export TVIA_ADB=/usr/bin/false FIRETV_ADB=/usr/bin/false
 cd apps/apple
-xcodebuild -project FireTV.xcodeproj -scheme FireTV -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DD CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project Tvia.xcodeproj -scheme Tvia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DD CODE_SIGNING_ALLOWED=NO build
 d=build/DD/Build/Products/Debug
-xcrun swiftc -swift-version 6 -D CONNECTION_TESTS -I "$d" -I "$d/include" -L "$d" -lFireTVCore -framework SystemConfiguration -lresolv "$d"/*.o App/*.swift Tests/ConnectionTests.swift -o build/ConnectionTests
+xcrun swiftc -swift-version 6 -D CONNECTION_TESTS -I "$d" -I "$d/include" -L "$d" -lTviaCore -framework SystemConfiguration -lresolv "$d"/*.o App/*.swift Tests/ConnectionTests.swift -o build/ConnectionTests
 build/ConnectionTests
 ```
 
 ## 構成
 
-HTTPSの単一操作は `FTValidateHTTPS` でGoの許可リストと操作計画をSwift側の想定コマンドに照合する。引数の文字列は呼び出し中だけ参照し、戻り値が1のときだけHTTPSで送信する。ADBの接続確認やジョブ作成は行わない。ADB操作は従来どおり `FTStart` からGoの操作計画を実行し、`bridge/apple` の非同期APIを経由してSwift側が要求を受け取る。[FireTV.swift](App/FireTV.swift) が許可済みの操作と照合し、登録状態と操作に応じて [HTTPSRemote.swift](App/HTTPSRemote.swift) またはSwiftADBで送信する。制御情報はJSON、データは長さ付きバッファ。ジョブと要求の番号を照合して二重処理を防ぐ。通信中のキャンセルや結果不明時にはキーを自動再送しない。CLIは internal/adbexec を経由して外部adbを利用する。
+HTTPSの単一操作は `FTValidateHTTPS` でGoの許可リストと操作計画をSwift側の想定コマンドに照合する。引数の文字列は呼び出し中だけ参照し、戻り値が1のときだけHTTPSで送信する。ADBの接続確認やジョブ作成は行わない。ADB操作は従来どおり `FTStart` からGoの操作計画を実行し、`bridge/apple` の非同期APIを経由してSwift側が要求を受け取る。[TviaApp.swift](App/TviaApp.swift) が許可済みの操作と照合し、登録状態と操作に応じて [HTTPSRemote.swift](App/HTTPSRemote.swift) またはSwiftADBで送信する。制御情報はJSON、データは長さ付きバッファ。ジョブと要求の番号を照合して二重処理を防ぐ。通信中のキャンセルや結果不明時にはキーを自動再送しない。CLIは internal/adbexec を経由して外部adbを利用する。
 
 現状は検証用で、通信中はポーリングを行う。SwiftADBのTLS処理の検証、通信中断時のリソース解放、各OSでの永続鍵の実機検証、本番向け配布は未完了。利用対象は管理下の信頼できるネットワークに限定する。SwiftADBを本番の依存とする判断は未決定。
 
@@ -196,8 +187,8 @@ Goコアの生成後、リポジトリのルートから次の手順で数字キ
 
 ```sh
 cd apps/apple
-lib=Frameworks/FireTVCore.xcframework/macos-arm64
+lib=Frameworks/TviaCore.xcframework/macos-arm64
 mkdir -p build
-xcrun swiftc -swift-version 6 -I "$lib/Headers" -L "$lib" -lFireTVCore -framework SystemConfiguration -lresolv App/{ProgramGuide,RemoteAction,Probe}.swift Tests/RemoteActionTests.swift -o build/RemoteActionTests
+xcrun swiftc -swift-version 6 -I "$lib/Headers" -L "$lib" -lTviaCore -framework SystemConfiguration -lresolv App/{ProgramGuide,RemoteAction,Probe}.swift Tests/RemoteActionTests.swift -o build/RemoteActionTests
 build/RemoteActionTests
 ```

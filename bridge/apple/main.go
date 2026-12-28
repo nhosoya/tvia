@@ -14,7 +14,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/nhosoya/tvia/internal/firetv"
+	"github.com/nhosoya/tvia/internal/tvia"
 )
 
 type reply struct {
@@ -71,13 +71,13 @@ func FTStart(input *C.char, after *C.char, timeoutMS C.int) C.ulonglong {
 	go func() {
 		defer cancel()
 		var steps []string
-		result := firetv.Result{}
+		result := tvia.Result{}
 		err := json.Unmarshal([]byte(raw), &steps)
 		if err == nil {
-			plan, e := firetv.Plan(steps, level, 0, 0, 2*time.Second)
+			plan, e := tvia.Plan(steps, level, 0, 0, 2*time.Second)
 			err = e
 			if err == nil {
-				err = plan.Execute(firetv.NewWithRunner("apple", j.run), result)
+				err = plan.Execute(tvia.NewWithRunner("apple", j.run), result)
 			}
 		}
 		result["ok"] = err == nil
@@ -155,7 +155,7 @@ func main() {}
 //
 //export FTValidateHTTPS
 func FTValidateHTTPS(token, expected *C.char) C.int {
-	if token != nil && expected != nil && firetv.ValidateHTTPS(C.GoString(token), C.GoString(expected)) {
+	if token != nil && expected != nil && tvia.ValidateHTTPS(C.GoString(token), C.GoString(expected)) {
 		return 1
 	}
 	return 0

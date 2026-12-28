@@ -1,5 +1,5 @@
 import Foundation
-import FireTVCore
+import TviaCore
 
 enum Field: Decodable {
     case text(String), flag(Bool)
