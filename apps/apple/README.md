@@ -18,6 +18,33 @@ XCFrameworkを再生成し、macOSとiOS Simulator向けのDebugビルドと、�
 
 新しいテストは `Tests/*Tests.swift` に置き、スクリプトの `case` にコンパイル手順を追加する。未登録のテストがあればCIは失敗する。
 
+## Xcode CloudでiOSビルドを試す
+
+初回は手動の **Build** だけを試す。TestFlightへの配布は引き続きGitHub Actionsが担当する。Xcode Cloudの試験中も、この共有スキームを含む変更をmainに取り込むと既存の自動配布が動く。
+
+### 初回の設定
+
+1. Apple Silicon Macで試験用ブランチを開く。既存の作業を残す場合は、リポジトリ直下から次のコマンドで別の作業領域を作る。
+
+   ```sh
+   git fetch origin codex/xcode-cloud-trial
+   git worktree add --track -b codex/xcode-cloud-trial ../tvia-cloud-trial origin/codex/xcode-cloud-trial
+   cd ../tvia-cloud-trial
+   ./scripts/build-apple-core.sh
+   open apps/apple/FireTV.xcodeproj
+   ```
+
+2. XcodeのApple AccountでTviaの開発チームを選ぶ。必要に応じてGit管理外の `apps/apple/Local.xcconfig` に `DEVELOPMENT_TEAM` を設定する。バンドルIDは `com.nhosoya.tvia` のままにする。
+3. Xcodeの **Product → Xcode Cloud → Create Workflow** から既存のTviaを選び、GitHubの `nhosoya/tvia` へのアクセスを承認する。利用枠を確認し、有料プランへの変更は行わない。
+4. ワークフロー名を `Tvia iOS Trial` とし、プロジェクト `apps/apple/FireTV.xcodeproj`、共有スキーム `FireTV`、Xcode 27.2（または互換のiOS 27 SDK搭載版）を指定する。自動開始条件を外し、アクションは **Build / iOS** だけにする。Archive、TestFlight配布、外部PRからの実行は設定しない。署名用の秘密情報をコピーする必要はない。
+5. 手動実行でブランチ `codex/xcode-cloud-trial` を明示する。試験用設定はmainにはない。ビルドログでGoのバージョン、番組表テストの `PASS`、iOSビルド成功を確認し、App Store Connectで消費時間を記録する。
+
+### 初回ビルドの範囲
+
+[ci_post_clone.sh](ci_scripts/ci_post_clone.sh) はGoがなければHomebrewで導入し、Goのツールチェーン選択機能で `go.mod` のバージョンに揃える。初回は依存取得のためネットワークが必要。既存の [build-apple-core.sh](../../scripts/build-apple-core.sh) でXCFrameworkを生成し、番組表の合成テストを実行する。アプリは起動しない。
+
+この試験はApple CI全体の代替ではない。配布の切り替え前に、残りのSwiftテスト、Go CIの成功確認、アーカイブ検証、既存のビルド番号との整合、二重配布の防止を別途確認する。
+
 ## TestFlight内部テストへの配布（iOS）
 
 [配布ワークフロー](../../.github/workflows/testflight.yml) は、mainへのpush前後でアプリ本体・Xcode設定・Swift依存、Goブリッジ・共有コア・Goモジュール、ビルド・署名・アップロード用スクリプトに[差分](../../scripts/testflight-changes.sh)がある場合に自動配布する。PR、タグ、他ブランチ、文書・CLI・テストだけの変更では自動配布しない。
