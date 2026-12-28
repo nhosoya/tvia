@@ -66,9 +66,40 @@ enum GuideTimeTests {
         precondition(show.symbolLabels.isEmpty)
     }
 
+    private static func checkGrid() throws {
+        let now = try Date("2026-12-16T14:59:00Z", strategy: .iso8601)
+        let cutoff = now + 86400
+        func show(_ station: TokyoStation, _ start: Date, _ end: Date) -> Listing {
+            Listing(station: station, title: "テスト", start: start, end: end)
+        }
+        let live = show(.nhk, now - 60, now + 60)
+        let brief = show(.nhk, now + 60, now + 120)
+        let other = show(.ntv, now + 60, now + 3600)
+        let uncertain = show(.mx, now + 3600, now + 21 * 3600)
+        let last = show(.nhk, cutoff - 1, cutoff + 600)
+        let input = [show(.nhk, now - 120, now), live, brief, other,
+                     show(.nhk, now + 61, now + 90), uncertain, last, show(.tbs, cutoff, cutoff + 60)]
+        let grid = GuideGrid(input, at: now, minimumHeight: 60)
+        precondition(grid.columns.count == 8 && grid.columns[1].isEmpty)
+        precondition(grid.columns[0].map { $0.show } == [live, brief, last])
+        precondition(grid.columns[0][0].top == 0)
+        precondition(grid.columns[0][1].top == grid.columns[2][0].top)
+        precondition(grid.columns[0][1].top == grid.columns[0][0].height)
+        precondition(grid.columns[0][2].top + grid.columns[0][2].height == grid.height)
+        precondition(grid.columns[7][0].height == 60 && grid.columns[4].isEmpty)
+        precondition(grid.columns.joined().allSatisfy { $0.height >= 60 })
+        precondition(grid.ticks.count == 25 && grid.ticks[1] == now + 60)
+        precondition(GuideTime.dayLabel(grid.ticks[1], relativeTo: now) == "明日")
+        let next = GuideGrid(input, at: now + 60)
+        precondition(next.ticks.count == 24 && next.columns[0].first?.show == brief)
+        precondition(next.columns[4].count == 1)
+        precondition(GuideGrid([], at: now).columns.allSatisfy { $0.isEmpty })
+    }
+
     static func main() throws {
         let startTime = Date(timeIntervalSince1970: 1_800_000_000)
         let show = Listing(station: .tbs, title: "テスト", start: startTime, end: startTime.addingTimeInterval(600))
+        try checkGrid()
         checkDetailLabels(show)
         let alerts = show.alerts(at: startTime.addingTimeInterval(-301))
         precondition(alerts.map { $0.date } == [startTime.addingTimeInterval(-300), startTime])
@@ -150,6 +181,6 @@ enum GuideTimeTests {
                 preconditionFailure("Ambiguous schedule accepted")
             } catch GuideError.inconsistentClock {}
         }
-        print("PASS \(TimeZone.current.identifier) — shifted, UTC, JST, midnight, 24-hour schedules, ambiguous timestamps, details, reminders")
+        print("PASS \(TimeZone.current.identifier) — shifted, UTC, JST, midnight, 24-hour schedules, grid, ambiguous timestamps, details, reminders")
     }
 }

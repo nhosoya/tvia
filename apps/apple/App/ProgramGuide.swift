@@ -129,6 +129,72 @@ struct StationSchedule {
     }
 }
 
+// A shared time axis keeps simultaneous starts aligned across stations. Stretch
+// dense intervals for short programs instead of drawing overlapping tap targets.
+struct GuideGrid {
+    struct Slot: Identifiable {
+        let show: Listing
+        let top: CGFloat
+        let height: CGFloat
+        var id: String { show.id }
+    }
+
+    let ticks: [Date]
+    let positions: [Date: CGFloat]
+    let columns: [[Slot]]
+    let height: CGFloat
+
+    init(_ listings: [Listing], at now: Date, minimumHeight: CGFloat = 56) {
+        let cutoff = now + 86400
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = GuideTime.tokyo
+        let hour = calendar.dateInterval(of: .hour, for: now)!.end
+        let marks = [now] + (0..<24).map { hour + Double($0) * 3600 }.filter { $0 < cutoff }
+        ticks = marks
+
+        var boundaries = Set(marks + [cutoff])
+        var constraints: [Date: [Date]] = [:]
+        for (start, end) in zip(marks, marks.dropFirst() + [cutoff]) {
+            constraints[end, default: []].append(start)
+        }
+        let stations = TokyoStation.allCases.map { station -> [Listing] in
+            let schedule = StationSchedule(listings, station: station, at: now)
+            var result: [Listing] = []
+            for show in [schedule.live].compactMap({ $0 }) + schedule.upcoming {
+                let start = max(now, show.start)
+                let end = min(cutoff, show.end)
+                guard end > start, start >= (result.last?.end ?? now) else { continue }
+                boundaries.insert(start)
+                boundaries.insert(end)
+                constraints[end, default: []].append(start)
+                result.append(show)
+            }
+            return result
+        }
+
+        var previous = now
+        var y: CGFloat = 0
+        var offsets: [Date: CGFloat] = [:]
+        for date in boundaries.sorted() {
+            y += CGFloat(date.timeIntervalSince(previous) / 3600) * minimumHeight * 3
+            for start in constraints[date] ?? [] {
+                y = max(y, offsets[start, default: 0] + minimumHeight)
+            }
+            offsets[date] = y
+            previous = date
+        }
+        positions = offsets
+        height = y
+        columns = stations.map { shows in
+            shows.map { show in
+                let top = offsets[max(now, show.start)]!
+                let bottom = offsets[min(cutoff, show.end)]!
+                return Slot(show: show, top: top, height: show.hasUsableEnd ? bottom - top : minimumHeight)
+            }
+        }
+    }
+}
+
 enum GuideError: Error {
     case inconsistentClock
 }
