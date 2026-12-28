@@ -20,7 +20,7 @@ XCFrameworkを再生成し、macOSとiOS Simulator向けのDebugビルドと、�
 
 ## Xcode CloudでiOSビルドを試す
 
-初回は手動の **Build** だけを試す。TestFlightへの配布は引き続きGitHub Actionsが担当する。Xcode Cloudの試験中も、この共有スキームを含む変更をmainに取り込むと既存の自動配布が動く。
+初回は手動の **Build** だけを試す。旧mainにはGitHub Actionsの自動配布が残っている。次節の手動復旧専用の変更を改名と一緒に統合し、配布経路を切り替えるまで、Xcode Cloudの配布は有効にしない。
 
 ### 改名後のビルド確認
 
@@ -37,14 +37,21 @@ XCFrameworkを再生成し、macOSとiOS Simulator向けのDebugビルドと、�
 
 ## TestFlight内部テストへの配布（iOS）
 
-[配布ワークフロー](../../.github/workflows/testflight.yml) は、mainへのpush前後でアプリ本体・Xcode設定・Swift依存、Goブリッジ・共有コア・Goモジュール、ビルド・署名・アップロード用スクリプトに[差分](../../scripts/testflight-changes.sh)がある場合に自動配布する。PR、タグ、他ブランチ、文書・CLI・テストだけの変更では自動配布しない。
+### Xcode Cloudへの切り替え
 
-同じ実行の同じSHAでGo CI（Linux・macOS）とApple CIがすべて成功したら、配布枠を取得してmain先端と再比較する。新しい配布対象の変更があれば署名をスキップする。文書などの差分だけなら、検証済みの元のSHAを手動署名し、iOS Releaseを内部テスト専用でアップロードする。外部テストやApp Store審査への提出は行わない。自動・手動共通で同時に1件だけ実行し、実行中の配布を後続のpushで中断しない。ビルド番号は枠の取得後にUTC時刻から採番する（2026年初からの10秒単位の通算値を下から2桁ずつ区切り、先頭の数に2を加える）。
+1. 改名ブランチのBuild成功後、[GitHubのワークフロー](../../.github/workflows/testflight.yml) の `fallback_upload` 条件を含めて一度にmainに統合する。改名だけを先にpushすると旧設定で自動配布が始まる。この変更の適用後、mainへのpushではGo CIと[差分](../../scripts/testflight-changes.sh)に応じたApple CIを残し、署名・アップロードをスキップする。
+2. 旧実行の待機・実行中の配布がなく、統合後のmainのSHAで両CIが成功し、GitHubのuploadがスキップされたことを確認する。GitHubとXcode Cloudの間に共通の排他制御はない。
+3. App Store Connectで既存アプリ、チーム、バージョン、処理中のビルドも含めた最新のビルド番号を確認する。Xcode Cloudの次の番号を同じバージョンの既存番号より大きく設定する。旧方式は複数桁の区切り付き番号を使うため、単純に試験ビルドの続きでよいとは限らない。
+4. 配布の承認後、Xcode Cloudに手動起動のiOS Archiveを設定する。配布方法はTestFlight内部テスト専用、配布先は既存の内部テストグループに限定する。対象のmain先端が検証済みSHAと一致することを確認して一度だけ実行し、App Store Connectで処理完了とグループへの割り当てを確認する。自動開始条件は別途検討する。
 
-### 手動復旧
+### GitHub Actionsによる手動復旧
+
+Xcode Cloudでの配布を止めた場合のみ使う。通常の手動実行でも `fallback_upload` は既定でオフになっている。
+
+同じ実行の同じSHAでGo CI（Linux・macOS）とApple CIがすべて成功したら、配布枠を取得してmain先端と再比較する。新しい配布対象の変更があれば署名をスキップする。文書などの差分だけなら、検証済みの元のSHAを手動署名し、iOS Releaseを内部テスト専用でアップロードする。外部テストやApp Store審査への提出は行わない。GitHub側の配布は同時に1件だけ実行し、実行中の配布を後続のpushで中断しない。ビルド番号は枠の取得後にUTC時刻から採番する（2026年初からの10秒単位の通算値を下から2桁ずつ区切り、先頭の数に2を加える）。
 
 1. Actionsで失敗箇所と後続の配布状況を調べる。アップロード開始後ならApp Store ConnectのTvia（`com.nhosoya.tvia`）で受理済みか確認する。処理中・受理済みの場合は重ねて送信しない。
-2. 原因を解消し、配布待ち・実行中のジョブがないこととmainの内容を確認する。**Actions → TestFlight → Run workflow** で `main` を選んで新規実行する。変更の種類を問わず両CIから実行する。古い実行の再試行ではアップロードしない。
+2. 原因を解消し、配布待ち・実行中のジョブがないこととmainの内容を確認する。**Actions → TestFlight → Run workflow** で `main` を選び、採番予定が既存の番号を上回ることを確認して `fallback_upload` にチェックを入れ、新規実行する。変更の種類を問わず両CIから実行する。古い実行の再試行ではアップロードしない。
 3. App Store Connectで処理状況と内部テストグループへの割り当てを確認する。
 
 ### 輸出コンプライアンス

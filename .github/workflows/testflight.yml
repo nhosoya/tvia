@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      fallback_upload:
+        description: 'Upload to internal TestFlight only if Xcode Cloud distribution is stopped'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +44,7 @@ jobs:
   upload:
     needs: [go, apple]
     if: >-
+      github.event_name == 'workflow_dispatch' && inputs.fallback_upload == true &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       needs.go.result == 'success' && needs.apple.result == 'success'
     environment: testflight
