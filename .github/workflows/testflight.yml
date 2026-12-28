@@ -45,10 +45,10 @@ jobs:
     concurrency:
       group: testflight-ios
       cancel-in-progress: false
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7.0.1
         with:

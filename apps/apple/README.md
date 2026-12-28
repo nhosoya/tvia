@@ -6,7 +6,7 @@ SwiftUIとGoコアを使用するmacOS・iOS・iPadOS向けの検証用アプリ
 
 ## Apple CIとローカル検証
 
-[Appleワークフロー](../../.github/workflows/apple.yml) はAppleアプリ、Goブリッジ、internal、Goモジュール、ビルドスクリプト、Apple CI設定とActionsロックの変更を含むPRとmainへのpushで実行する。Actions画面からも手動実行できる。CIはmacos-26、Xcode 26.6、go.mod指定のGoを使用する。
+[Appleワークフロー](../../.github/workflows/apple.yml) はAppleアプリ、Goブリッジ、internal、Goモジュール、ビルドスクリプト、Apple CI設定とActionsロックの変更を含むPRとmainへのpushで実行する。Actions画面からも手動実行できる。Apple CIとTestFlight配布はGitHub Actionsの `xcode-27` ランナーでXcode 27.2（iOS 27.2 SDK）とgo.mod指定のGoを使用する。署名の有無にかかわらず、Releaseアーカイブの `DTSDKName` がiOS 27 SDK以上であることを確認する。
 
 Apple Silicon Macでリポジトリのルートから同じ検証を実行する。Xcodeの場所は `DEVELOPER_DIR` で変更できる。初回はSwiftPMの依存取得にネットワーク接続が必要。
 
