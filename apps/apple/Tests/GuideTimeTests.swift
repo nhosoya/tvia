@@ -31,9 +31,45 @@ enum GuideTimeTests {
         """.utf8)
     }
 
+    private static func checkDetailLabels(_ show: Listing) {
+        let start = show.start
+        precondition(show.durationLabel == "10分")
+        precondition(show.timingLabel(at: start - 86401) == nil)
+        precondition(show.timingLabel(at: start - 86400) == "開始まで約24時間")
+        precondition(show.timingLabel(at: start - 3601) == "開始まで約1時間1分")
+        precondition(show.timingLabel(at: start - 60) == "開始まで約1分")
+        precondition(show.timingLabel(at: start - 59) == "まもなく開始")
+        precondition(show.remainingLabel(at: start - 1) == nil)
+        precondition(show.timingLabel(at: start) == "放送開始直後 ・ 残り約10分")
+        precondition(show.timingLabel(at: start + 60) == "1分経過 ・ 残り約9分")
+        precondition(show.timingLabel(at: show.end - 1) == "9分経過 ・ 残り約1分")
+        precondition(show.timingLabel(at: show.end) == nil && show.remainingLabel(at: show.end) == nil)
+
+        func slot(_ seconds: TimeInterval) -> Listing {
+            Listing(station: .tbs, title: "番組[字]［再］[字][不明]", start: start, end: start + seconds)
+        }
+        precondition(slot(1).durationLabel == "1分")
+        precondition(slot(18 * 3600 - 1).hasUsableEnd)
+        for seconds: TimeInterval in [18 * 3600, 20 * 3600, 21 * 3600, 86400] {
+            let long = slot(seconds)
+            precondition(long.broadcastTime.contains("終了時刻不明") && long.durationLabel == nil)
+            precondition(long.remainingLabel(at: start) == "終了時刻不明")
+            precondition(long.timingLabel(at: start + 60) == nil)
+            precondition(long.timingLabel(at: start - 1) == "まもなく開始")
+            precondition(long.alerts(at: start - 301).map { $0.date } == [start - 300, start])
+        }
+        for invalid in [slot(0), slot(-1), slot(.infinity)] {
+            precondition(invalid.durationLabel == nil && invalid.timingLabel(at: start) == nil)
+            precondition(invalid.broadcastTime.contains("終了時刻不明"))
+        }
+        precondition(slot(60).symbolLabels == ["字幕", "再放送"])
+        precondition(show.symbolLabels.isEmpty)
+    }
+
     static func main() throws {
         let startTime = Date(timeIntervalSince1970: 1_800_000_000)
         let show = Listing(station: .tbs, title: "テスト", start: startTime, end: startTime.addingTimeInterval(600))
+        checkDetailLabels(show)
         let alerts = show.alerts(at: startTime.addingTimeInterval(-301))
         precondition(alerts.map { $0.date } == [startTime.addingTimeInterval(-300), startTime])
         precondition(alerts[0].id != alerts[1].id)

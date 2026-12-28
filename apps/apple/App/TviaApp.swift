@@ -2594,8 +2594,8 @@ private struct GuidePanel: View {
                     HStack {
                         Text(station.source.name).bold()
                         Spacer()
-                        if let live {
-                            Text("残り \(Int(ceil(live.end.timeIntervalSince(now) / 60)))分")
+                        if let remaining = live?.remainingLabel(at: now) {
+                            Text(remaining)
                                 .monospacedDigit()
                         }
                     }

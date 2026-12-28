@@ -45,11 +45,58 @@ struct Listing: Equatable, Codable, Sendable, Identifiable {
     let end: Date
     var details: Details? = nil // Older reminders contain only the schedule.
 
+    // Some schedules extend the last slot to the end of the feed (~20 hours).
+    // This is a display heuristic only. Keep the original dates for scheduling.
+    var hasUsableEnd: Bool {
+        let seconds = end.timeIntervalSince(start)
+        return seconds > 0 && seconds < 18 * 3600
+    }
+
+    var durationLabel: String? {
+        guard hasUsableEnd else { return nil }
+        return "\(Int(ceil(end.timeIntervalSince(start) / 60)))分"
+    }
+
+    func remainingLabel(at now: Date) -> String? {
+        guard live(at: now) else { return nil }
+        guard hasUsableEnd else { return "終了時刻不明" }
+        return "残り約\(Int(ceil(end.timeIntervalSince(now) / 60)))分"
+    }
+
+    func timingLabel(at now: Date) -> String? {
+        guard end > start else { return nil }
+        if now < start {
+            let seconds = start.timeIntervalSince(now)
+            guard seconds <= 86400 else { return nil }
+            if seconds < 60 { return "まもなく開始" }
+            let minutes = Int(ceil(seconds / 60))
+            let hours = minutes / 60
+            let time = (hours > 0 ? "\(hours)時間" : "") + (minutes % 60 > 0 ? "\(minutes % 60)分" : "")
+            return "開始まで約\(time)"
+        }
+        guard hasUsableEnd, let remaining = remainingLabel(at: now) else { return nil }
+        let elapsed = Int(now.timeIntervalSince(start) / 60)
+        return elapsed == 0 ? "放送開始直後 ・ \(remaining)" : "\(elapsed)分経過 ・ \(remaining)"
+    }
+
+    // Explain explicit guide symbols only. Never infer credits or genre from prose.
+    var symbolLabels: [String] {
+        let symbols = [
+            ("字", "字幕"), ("解", "解説放送"), ("手", "手話"), ("二", "二か国語"),
+            ("多", "音声多重"), ("吹", "吹き替え"), ("デ", "データ放送"),
+            ("新", "新番組"), ("終", "最終回"), ("再", "再放送"), ("生", "生放送")
+        ]
+        return symbols.compactMap { mark, label in
+            title.contains("[\(mark)]") || title.contains("［\(mark)］") ? label : nil
+        }
+    }
+
     var broadcastTime: String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = GuideTime.tokyo
         let day = start.formatted(Date.VerbatimFormatStyle(
             format: "\(month: .twoDigits)/\(day: .twoDigits)", timeZone: GuideTime.tokyo, calendar: calendar))
+        guard hasUsableEnd else { return "\(day) \(GuideTime.display(start))開始（日本時間）・終了時刻不明" }
         let next = calendar.isDate(start, inSameDayAs: end) ? "" : "翌"
         return "\(day) \(GuideTime.display(start))〜\(next)\(GuideTime.display(end))（日本時間）"
     }

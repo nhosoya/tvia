@@ -235,13 +235,22 @@ struct ProgramDetail: View {
                             Text(subtitle).font(.headline)
                         }
                         Text(show.broadcastTime).font(.subheadline).foregroundStyle(.secondary)
-                        let minutes = Int(ceil(show.end.timeIntervalSince(show.start) / 60))
-                        let genres = show.details?.categories ?? []
-                        Text((["\(minutes)分"] + genres).joined(separator: " ・ "))
-                            .font(.footnote).foregroundStyle(.secondary)
+                        let metadata = [show.durationLabel].compactMap { $0 } + (show.details?.categories ?? [])
+                        if !metadata.isEmpty {
+                            Text(metadata.joined(separator: " ・ ")).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        let symbols = show.symbolLabels
+                        if !symbols.isEmpty {
+                            Text("番組記号　" + symbols.joined(separator: " ・ ")).font(.footnote)
+                        }
                     }
                     TimelineView(.everyMinute) { context in
-                        action(at: context.date)
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let timing = show.timingLabel(at: context.date) {
+                                Text(timing).font(.subheadline.monospacedDigit())
+                            }
+                            action(at: context.date)
+                        }
                     }
                     Divider()
                     if let summary = show.details?.summary, summary != show.title {
@@ -298,7 +307,7 @@ struct ProgramDetail: View {
             }
             .buttonStyle(.bordered)
             .disabled(reminders.busy)
-        } else {
+        } else if show.hasUsableEnd {
             Text("放送は終了しました").foregroundStyle(.secondary)
         }
     }
