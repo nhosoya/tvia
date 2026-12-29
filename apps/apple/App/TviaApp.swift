@@ -22,21 +22,15 @@ struct LaunchOptions {
 @main
 #endif
 struct TviaApp: App {
-    @State private var tab = 0
-
     init() { Reminders.shared.install() }
 
     var body: some Scene {
         WindowGroup {
-            TabView(selection: $tab) {
-                Control().tag(0).tabItem { Label("テレビ",systemImage:"tv") }
-                Dashboard().tag(1).tabItem { Label("自己診断",systemImage:"checkmark.seal") }
-            }
-            .onReceive(Reminders.shared.$destination) { if $0 != nil { tab = 0 } }
-            .preferredColorScheme(.dark)
-            #if os(macOS)
-            .frame(minWidth: 360, idealWidth: 410, minHeight: 530, idealHeight: 780)
-            #endif
+            Control()
+                .preferredColorScheme(.dark)
+                #if os(macOS)
+                .frame(minWidth: 360, idealWidth: 410, minHeight: 530, idealHeight: 780)
+                #endif
         }
         #if os(macOS)
         .defaultSize(width: 410, height: 780)
@@ -46,6 +40,7 @@ struct TviaApp: App {
 }
 
 struct Dashboard: View {
+    @Environment(\.dismiss) private var dismiss
     @State private var results = [String:Bool]()
     @State private var busy = false
     @State private var iteration = 0
@@ -60,6 +55,7 @@ struct Dashboard: View {
                         Spacer()
                         Text("模擬通信").font(.caption.bold()).foregroundStyle(accent)
                             .padding(.horizontal,12).padding(.vertical,6).background(accent.opacity(0.10),in:Capsule())
+                        Button("閉じる") { dismiss() }.frame(minHeight: 44)
                     }
                     VStack(alignment:.leading,spacing:8) {
                         Text("SwiftUI  /  Go    接続テスト").font(.subheadline).foregroundStyle(.secondary)
@@ -1491,6 +1487,26 @@ struct Control: View {
     }
 }
 
+private struct KeyGrowth: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+private extension EnvironmentValues {
+    var keyGrowth: CGFloat {
+        get { self[KeyGrowth.self] }
+        set { self[KeyGrowth.self] = newValue }
+    }
+}
+
+private struct KeyFrame: ViewModifier {
+    @Environment(\.keyGrowth) private var growth
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        content.frame(maxWidth: .infinity, minHeight: height + growth)
+    }
+}
+
 private struct RemotePanel: View {
     @ObservedObject var tv: Television
     let send: (RemoteAction) -> Void
@@ -1502,7 +1518,8 @@ private struct RemotePanel: View {
     @State private var showReminders = false
     private enum GuideMode { case closed, split, full }
     @State private var guideMode = GuideMode.closed
-    private var showGuide: Bool { guideMode != .closed }
+    @State private var showDiagnostics = false
+    @State private var showSettingsDiagnostics = false
     @State private var showVolume = false
     @State private var showPower = false
     @Environment(\.scenePhase) private var phase
@@ -1572,6 +1589,7 @@ private struct RemotePanel: View {
                     Button("中止") { tv.stopManually() }.frame(minHeight: 44)
                 }
                 connection
+                diagnosticsButton($showSettingsDiagnostics).frame(minHeight: 44)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -1583,11 +1601,18 @@ private struct RemotePanel: View {
         .tint(.mint)
     }
 
-    var body: some View {
+    private func diagnosticsButton(_ presented: Binding<Bool>) -> some View {
+        Button { presented.wrappedValue = true } label: {
+            Label("自己診断", systemImage: "checkmark.seal")
+        }
+    }
+
+    private func screen(_ mode: GuideMode) -> some View {
         GeometryReader { geometry in
+            let showGuide = mode != .closed
             let size = geometry.size
             let fold = division(in: geometry)
-            let full = guideMode == .full
+            let full = mode == .full
             let across = !full && (fold.map { $0.height > $0.width } ?? (size.width >= 680 && size.width > size.height))
             let split = across ? (fold?.minX ?? size.width / 2) : (fold?.minY ?? max(0, size.height - 354))
             let end = across ? (fold?.maxX ?? split) : (fold?.maxY ?? split)
@@ -1613,7 +1638,14 @@ private struct RemotePanel: View {
                             ScrollView {
                                 VStack(spacing: 6) {
                                     header
-                                    if compact { toolButtons } else { tools($panel) }
+                                    if compact {
+                                        toolButtons
+                                    } else {
+                                        // Apps have an extra row for favorite selection.
+                                        let base: CGFloat = panel == .apps ? 350 : 324
+                                        tools($panel)
+                                            .environment(\.keyGrowth, across ? min(40, max(0, (available - base) / 4)) : 0)
+                                    }
                                 }
                                 .frame(minHeight: available)
                             }
@@ -1630,7 +1662,10 @@ private struct RemotePanel: View {
                         let width = across ? max(0, size.width - end) : size.width
                         let height = across ? size.height : max(0, size.height - first - gap)
                         ScrollView {
+                            // Six rows including the volume and direction controls.
+                            let growth = across ? min(30, max(0, (height - 348) / 6)) : 0
                             fixedKeys(padWidth: min(208, width * 0.55), reduced: shortGuide)
+                                .environment(\.keyGrowth, growth)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
                                 .frame(maxWidth: 440, minHeight: height, alignment: across || fold != nil ? .center : .bottom)
@@ -1644,8 +1679,25 @@ private struct RemotePanel: View {
         }
         .background(Color(red: 0.045, green: 0.08, blue: 0.13).ignoresSafeArea())
         .tint(.white)
+    }
+
+    var body: some View {
+        TabView(selection: $guideMode) {
+            screen(.closed)
+                .tag(GuideMode.closed)
+                .tabItem { Label("リモコン", systemImage: "tv") }
+            screen(.split)
+                .tag(GuideMode.split)
+                .tabItem { Label("放送中＋操作", systemImage: "rectangle.split.2x1") }
+            screen(.full)
+                .tag(GuideMode.full)
+                .tabItem { Label("放送中一覧", systemImage: "list.bullet.rectangle") }
+        }
         .onReceive(Reminders.shared.$destination) { id in
             guard id != nil else { return }
+            guideMode = .closed
+            showDiagnostics = false
+            showSettingsDiagnostics = false
             showConnection = false
             presentedPanel = nil
             showVolume = false
@@ -1654,7 +1706,11 @@ private struct RemotePanel: View {
         .sheet(isPresented: $showReminders, onDismiss: { Reminders.shared.destination = nil }) {
             ReminderList(tv: tv, send: send)
         }
-        .sheet(isPresented: $showConnection) { connectionSettings }
+        .sheet(isPresented: $showConnection) {
+            connectionSettings
+                .sheet(isPresented: $showSettingsDiagnostics) { Dashboard() }
+        }
+        .sheet(isPresented: $showDiagnostics) { Dashboard() }
         .onChange(of: tv.searching) { wasSearching, searching in
             if wasSearching && !searching && !showReminders && phase == .active && !tv.busy && !tv.connected &&
                 (tv.history.isEmpty || !tv.candidates.isEmpty) {
@@ -1712,22 +1768,6 @@ private struct RemotePanel: View {
                 AccessibilityNotification.Announcement(message).post()
             }
         }
-    }
-
-    private var guideButton: some View {
-        Button {
-            if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
-                guide.isPreview = true
-            }
-            guideMode = showGuide ? .closed : .full
-        } label: {
-            Label(showGuide ? "一覧を閉じる" : tv.connected ? "放送中の番組" : "放送中", systemImage: "list.bullet.rectangle")
-                .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                .frame(maxWidth: tv.connected ? .infinity : nil, minHeight: 44)
-                .background(.white.opacity(tv.connected ? 0.095 : 0), in: RoundedRectangle(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("EPG.pwから東京の番組表を取得します")
     }
 
     private var header: some View {
@@ -1797,6 +1837,7 @@ private struct RemotePanel: View {
                         Button("HTTPS登録を解除", role: .destructive) { tv.forgetHTTPS() }
                             .disabled(tv.busy)
                     }
+                    diagnosticsButton($showDiagnostics)
                     Button(role: .destructive) { tv.stopManually() } label: {
                         Label("切断", systemImage: "wifi.slash")
                     }
@@ -1988,7 +2029,7 @@ private struct RemotePanel: View {
                 Text(action.label).font(.subheadline.bold()).foregroundStyle(.white)
                 Capsule().fill(color).frame(width: 32, height: 5)
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .modifier(KeyFrame(height: 44))
             .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
             .contentShape(Rectangle())
         }
@@ -2083,7 +2124,7 @@ private struct RemotePanel: View {
             send(.volume(nil))
         } label: {
             Text("音量指定").font(.footnote.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, minHeight: 52)
+                .modifier(KeyFrame(height: 52))
                 .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
@@ -2095,10 +2136,16 @@ private struct RemotePanel: View {
             if !reduced {
                 HStack(spacing: 6) {
                     key(.guide, "calendar", title: "番組表")
-                    guideButton
+                    Button { showReminders = true } label: {
+                        Label("リマインド", systemImage: "bell")
+                            .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                            .modifier(KeyFrame(height: 44))
+                            .background(.white.opacity(0.095), in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
                     if shortcut >= 0 {
                         Button { send(.volume(shortcut)) } label: {
-                            Text("★ \(shortcut)").bold().frame(width: 56, height: 44)
+                            Text("★ \(shortcut)").bold().modifier(KeyFrame(height: 44)).frame(width: 56)
                                 .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
                         }
                         .buttonStyle(.plain)
@@ -2163,7 +2210,7 @@ private struct RemotePanel: View {
             }
             .lineLimit(1)
             .minimumScaleFactor(0.65)
-            .frame(maxWidth: .infinity, minHeight: stacked ? 54 : height)
+            .modifier(KeyFrame(height: stacked ? 54 : height))
             .foregroundStyle(action == .select ? Color.black : .white)
             .background(.white.opacity(action == .select ? 1 : (primary ? 0.19 : 0.095)),
                         in: RoundedRectangle(cornerRadius: action == .select ? 26 : 14))
@@ -2210,7 +2257,7 @@ private struct DirectionButton: View {
         } label: {
             Image(systemName: icon)
                 .font(.title3.bold())
-                .frame(maxWidth: .infinity, minHeight: 52)
+                .modifier(KeyFrame(height: 52))
                 .foregroundStyle(.white)
                 .background(.white.opacity(0.19), in: RoundedRectangle(cornerRadius: 14))
                 .contentShape(Rectangle())
@@ -2256,6 +2303,9 @@ private struct DirectionButton: View {
 #Preview("接続前") { remotePreview() }
 #Preview("接続中") { remotePreview(busy: true) }
 #Preview("操作可能") { remotePreview(connected: true) }
+#Preview("左右配置", traits: .fixedLayout(width: 950, height: 668)) {
+    remotePreview(connected: true)
+}
 #Preview("エラー") { remotePreview(failed: true) }
 
 private struct VolumePanel: View {
@@ -2340,7 +2390,8 @@ private final class GuideSource: NSObject, URLSessionTaskDelegate {
 }
 
 @MainActor private final class GuideStore: ObservableObject {
-    var isPreview = false
+    var isPreview = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+    @Published var selectedStation: TokyoStation?
     @Published var listings = [Listing]()
     @Published var updated: Date?
     @Published var loading = false
@@ -2395,14 +2446,13 @@ private struct GuidePanel: View {
     var close: (() -> Void)?
     var openReminders: (() -> Void)?
     @ObservedObject private var reminders = Reminders.shared
-    @State private var selectedStation: TokyoStation?
     @State private var selectedShow: Listing?
 
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 2) {
-                if let station = selectedStation {
-                    Button { selectedStation = nil } label: {
+                if let station = guide.selectedStation {
+                    Button { guide.selectedStation = nil } label: {
                         Label(station.source.name, systemImage: "chevron.left")
                             .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
                             .frame(minHeight: 44)
@@ -2452,7 +2502,7 @@ private struct GuidePanel: View {
                     if !tv.adbReady && !tv.deferredADB { Text("ADB接続後に選局できます") }
                     if !guide.listings.isEmpty {
                         TimelineView(.everyMinute) { context in
-                            if let selectedStation {
+                            if let selectedStation = guide.selectedStation {
                                 row(selectedStation, at: context.date, detail: true)
                             } else {
                                 VStack(spacing: 5) {
@@ -2470,7 +2520,7 @@ private struct GuidePanel: View {
                 .font(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .id(selectedStation)
+            .id(guide.selectedStation)
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 6)
@@ -2532,7 +2582,7 @@ private struct GuidePanel: View {
                             .contentShape(Rectangle())
                     }
                     .accessibilityHint("番組詳細を開きます")
-                    Button { selectedStation = station } label: {
+                    Button { guide.selectedStation = station } label: {
                         HStack(spacing: 4) {
                             Text("24時間").bold()
                             Image(systemName: "chevron.right")
