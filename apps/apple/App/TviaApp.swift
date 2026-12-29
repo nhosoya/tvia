@@ -1566,8 +1566,9 @@ private struct RemotePanel: View {
     @AppStorage("remoteFavoriteApp") private var favoriteApp = ""
     @StateObject private var guide = GuideStore()
     @State private var showReminders = false
-    private enum Tab { case remote, split, full, settings }
+    private enum Tab { case remote, live, grid, settings }
     @State private var tab = Tab.remote
+    @State private var splitTab: Tab?
     @AppStorage("appearance") private var appearance = Appearance.system
     @State private var showDiagnostics = false
     @State private var showVolume = false
@@ -1655,7 +1656,7 @@ private struct RemotePanel: View {
             let showGuide = mode != .remote
             let size = geometry.size
             let fold = division(in: geometry)
-            let full = mode == .full
+            let full = showGuide && splitTab != mode
             let across = !full && (fold.map { $0.height > $0.width } ?? (size.width >= 680 && size.width > size.height))
             let split = across ? (fold?.minX ?? size.width / 2) : (fold?.minY ?? max(0, size.height - 354))
             let end = across ? (fold?.maxX ?? split) : (fold?.maxY ?? split)
@@ -1673,9 +1674,9 @@ private struct RemotePanel: View {
                         if showGuide {
                             VStack(spacing: 6) {
                                 header
-                                GuidePanel(guide: guide, tv: tv, send: send, expanded: full, toggleSize: {
-                                    tab = full ? .split : .full
-                                }, close: { tab = .remote }, openReminders: { showReminders = true })
+                                GuidePanel(guide: guide, tv: tv, send: send, grid: mode == .grid,
+                                           active: tab == mode, expanded: full, toggleSize: { splitTab = full ? mode : nil },
+                                           close: { tab = .remote }, openReminders: { showReminders = true })
                             }
                         } else {
                             ScrollView {
@@ -1729,17 +1730,18 @@ private struct RemotePanel: View {
             screen(.remote)
                 .tag(Tab.remote)
                 .tabItem { Label("リモコン", systemImage: "tv") }
-            screen(.split)
-                .tag(Tab.split)
-                .tabItem { Label("放送中＋操作", systemImage: "rectangle.split.2x1") }
-            screen(.full)
-                .tag(Tab.full)
-                .tabItem { Label("放送中一覧", systemImage: "list.bullet.rectangle") }
+            screen(.live)
+                .tag(Tab.live)
+                .tabItem { Label("放送中", systemImage: "list.bullet.rectangle") }
+            screen(.grid)
+                .tag(Tab.grid)
+                .tabItem { Label("番組表", systemImage: "tablecells") }
             SettingsPanel(appearance: $appearance, showDiagnostics: $showDiagnostics)
                 .tag(Tab.settings)
                 .tabItem { Label("設定", systemImage: "gearshape") }
         }
         .preferredColorScheme(appearance.colorScheme)
+        .onChange(of: tab) { _, _ in splitTab = nil }
         .onReceive(Reminders.shared.$destination) { id in
             guard id != nil else { return }
             tab = .remote
@@ -2438,10 +2440,7 @@ private final class GuideSource: NSObject, URLSessionTaskDelegate {
 
 @MainActor private final class GuideStore: ObservableObject {
     var isPreview = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
-    enum Mode { case live, grid, search }
-    @Published var mode: Mode = .live
     @Published var search = GuideSearch()
-    @Published var selectedStation: TokyoStation?
     @Published var listings = [Listing]()
     @Published var updated: Date?
     @Published var loading = false
@@ -2492,28 +2491,35 @@ private struct GuidePanel: View {
     @ObservedObject var guide: GuideStore
     @ObservedObject var tv: Television
     let send: (RemoteAction) -> Void
+    let grid: Bool
+    var active = true
     var expanded = false
     var toggleSize: (() -> Void)?
     var close: (() -> Void)?
     var openReminders: (() -> Void)?
     @ObservedObject private var reminders = Reminders.shared
+    @State private var searching = false
+    @State private var selectedStation: TokyoStation?
     @State private var selectedShow: Listing?
 
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 2) {
-                if let station = guide.selectedStation {
-                    Button { guide.selectedStation = nil } label: {
+                if let station = selectedStation {
+                    Button { selectedStation = nil } label: {
                         Label(station.source.name, systemImage: "chevron.left")
                             .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
                             .frame(minHeight: 44)
                     }
                     .accessibilityLabel("放送中の一覧に戻る")
                 } else {
-                    ViewThatFits(in: .horizontal) {
-                        modePicker(compact: false)
-                        modePicker(compact: true)
+                    Button { searching.toggle() } label: {
+                        Label(searching ? (grid ? "番組表" : "放送中") : "検索",
+                              systemImage: searching ? "chevron.left" : "magnifyingglass")
+                            .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
+                    .accessibilityLabel(searching ? (grid ? "番組表に戻る" : "放送中の一覧に戻る") : "番組を検索")
                 }
                 Spacer(minLength: 0)
                 if let openReminders {
@@ -2545,9 +2551,9 @@ private struct GuidePanel: View {
                     }.accessibilityLabel("番組一覧を閉じる")
                 }
             }
-            if guide.mode == .search {
+            if searching {
                 GuideSearchView(search: $guide.search, guide: guide) { selectedShow = $0 }
-            } else if guide.mode == .grid {
+            } else if grid {
                 if guide.loading { ProgressView("番組表を取得中…") }
                 if let error = guide.error { Text(error).font(.caption).foregroundStyle(scheme.tviaWarning) }
                 if !guide.listings.isEmpty {
@@ -2569,6 +2575,11 @@ private struct GuidePanel: View {
         .buttonStyle(.plain)
         .sheet(item: $selectedShow) { show in
             ProgramDetail(show: show, tv: tv, send: send)
+        }
+        .onChange(of: active) { _, visible in
+            guard !visible else { return }
+            searching = false
+            selectedStation = nil
         }
         .onChange(of: reminders.destination) { _, id in
             if id != nil { selectedShow = nil }
@@ -2596,24 +2607,6 @@ private struct GuidePanel: View {
         }
     }
 
-    private func modePicker(compact: Bool) -> some View {
-        Picker("番組表示", selection: $guide.mode) {
-            if compact {
-                Image(systemName: "tv").accessibilityLabel("放送中").tag(GuideStore.Mode.live)
-                Image(systemName: "calendar").accessibilityLabel("番組表 β").tag(GuideStore.Mode.grid)
-                Image(systemName: "magnifyingglass").accessibilityLabel("検索").tag(GuideStore.Mode.search)
-            } else {
-                Text("放送中").tag(GuideStore.Mode.live)
-                Text("番組表 β").tag(GuideStore.Mode.grid)
-                Text("検索").tag(GuideStore.Mode.search)
-            }
-        }
-        .labelsHidden()
-        .pickerStyle(.segmented)
-        .fixedSize(horizontal: !compact, vertical: true)
-        .frame(maxWidth: compact ? 180 : nil)
-    }
-
     private var liveList: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 5) {
@@ -2622,7 +2615,7 @@ private struct GuidePanel: View {
                 if !tv.adbReady && !tv.deferredADB { Text("ADB接続後に選局できます") }
                 if !guide.listings.isEmpty {
                     TimelineView(.everyMinute) { context in
-                        if let selectedStation = guide.selectedStation {
+                        if let selectedStation {
                             row(selectedStation, at: context.date, detail: true)
                         } else {
                             VStack(spacing: 5) {
@@ -2640,7 +2633,7 @@ private struct GuidePanel: View {
             .font(.footnote)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .id(guide.selectedStation)
+        .id(selectedStation)
     }
 
     private func row(_ station: TokyoStation, at now: Date, detail: Bool) -> some View {
@@ -2669,7 +2662,7 @@ private struct GuidePanel: View {
                             .contentShape(Rectangle())
                     }
                     .accessibilityHint("番組詳細を開きます")
-                    Button { guide.selectedStation = station } label: {
+                    Button { selectedStation = station } label: {
                         HStack(spacing: 4) {
                             Text("24時間").bold()
                             Image(systemName: "chevron.right")
@@ -2909,7 +2902,7 @@ private struct ChannelGrid: View {
                     Button { proxy.scrollTo("hour-0", anchor: .topLeading) } label: {
                         Label("今", systemImage: "arrow.up.to.line").frame(minWidth: 44, minHeight: 44)
                     }
-                    Menu("時刻へ") {
+                    Menu("時間帯を選択") {
                         ForEach(grid.ticks.indices, id: \.self) { index in
                             let date = grid.ticks[index]
                             Button("\(GuideTime.dayLabel(date, relativeTo: now)) \(GuideTime.display(date))") {
@@ -2917,6 +2910,10 @@ private struct ChannelGrid: View {
                             }
                         }
                     }
+                    #if os(iOS)
+                    // Keep earlier times at the top even when the menu opens upward.
+                    .menuOrder(.fixed)
+                    #endif
                     Spacer(minLength: 0)
                     Link("提供元 EPG.pw", destination: URL(string: "https://www.epg.pw/xmltv.html")!)
                         .foregroundStyle(.secondary)
@@ -3026,7 +3023,7 @@ private struct ChannelGrid: View {
     }
 }
 
-@MainActor private func guidePreview() -> some View {
+@MainActor private func guidePreview(grid: Bool = false) -> some View {
     let tv = Television(host: "")
     tv.adbReady = true
     tv.message = "接続しました"
@@ -3047,7 +3044,7 @@ private struct ChannelGrid: View {
         }
     }
     guide.updated = now
-    return GuidePanel(guide: guide, tv: tv, send: { _ in }).preferredColorScheme(.dark)
+    return GuidePanel(guide: guide, tv: tv, send: { _ in }, grid: grid).preferredColorScheme(.dark)
 }
 
 @MainActor private func volumePreview() -> some View {
@@ -3058,4 +3055,5 @@ private struct ChannelGrid: View {
 }
 
 #Preview("番組から選局") { guidePreview() }
+#Preview("番組表グリッド") { guidePreview(grid: true) }
 #Preview("音量指定") { volumePreview() }
