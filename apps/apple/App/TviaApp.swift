@@ -2395,7 +2395,9 @@ private struct GuidePanel: View {
     var close: (() -> Void)?
     var openReminders: (() -> Void)?
     @ObservedObject private var reminders = Reminders.shared
-    @State private var gridMode = false
+    private enum Mode { case live, grid, search }
+    @State private var mode: Mode = .live
+    @State private var search = GuideSearch()
     @State private var selectedStation: TokyoStation?
     @State private var selectedShow: Listing?
 
@@ -2410,14 +2412,10 @@ private struct GuidePanel: View {
                     }
                     .accessibilityLabel("放送中の一覧に戻る")
                 } else {
-                    Picker("番組表示", selection: $gridMode) {
-                        Text("放送中").tag(false)
-                        Text("番組表 β").tag(true)
+                    ViewThatFits(in: .horizontal) {
+                        modePicker(compact: false)
+                        modePicker(compact: true)
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 210)
-                    .accessibilityHint("番組表は実験機能です")
                 }
                 Spacer(minLength: 0)
                 if let openReminders {
@@ -2449,7 +2447,9 @@ private struct GuidePanel: View {
                     }.accessibilityLabel("番組一覧を閉じる")
                 }
             }
-            if gridMode {
+            if mode == .search {
+                GuideSearchView(search: $search, guide: guide) { selectedShow = $0 }
+            } else if mode == .grid {
                 if guide.loading { ProgressView("番組表を取得中…") }
                 if let error = guide.error { Text(error).font(.caption).foregroundStyle(.orange) }
                 if !guide.listings.isEmpty {
@@ -2496,6 +2496,24 @@ private struct GuidePanel: View {
                 do { try await Task.sleep(for: .seconds(retry ? 300 : 60)) } catch { return }
             }
         }
+    }
+
+    private func modePicker(compact: Bool) -> some View {
+        Picker("番組表示", selection: $mode) {
+            if compact {
+                Image(systemName: "tv").accessibilityLabel("放送中").tag(Mode.live)
+                Image(systemName: "calendar").accessibilityLabel("番組表 β").tag(Mode.grid)
+                Image(systemName: "magnifyingglass").accessibilityLabel("検索").tag(Mode.search)
+            } else {
+                Text("放送中").tag(Mode.live)
+                Text("番組表 β").tag(Mode.grid)
+                Text("検索").tag(Mode.search)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .fixedSize(horizontal: !compact, vertical: true)
+        .frame(maxWidth: compact ? 180 : nil)
     }
 
     private var liveList: some View {
@@ -2632,6 +2650,135 @@ private struct GuidePanel: View {
         .buttonStyle(.plain)
         .disabled(live == nil || !tv.canSend(.terrestrial))
         .accessibilityHint("現在放送中のチャンネルに切り替えます")
+    }
+}
+
+private struct GuideSearchView: View {
+    @Binding var search: GuideSearch
+    @ObservedObject var guide: GuideStore
+    let select: (Listing) -> Void
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("番組名・キーワード・出演者", text: $search.query)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .focused($typing)
+                    .submitLabel(.search)
+                    .onSubmit { typing = false }
+                if !search.query.isEmpty {
+                    Button {
+                        search.query = ""
+                        typing = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 36, height: 44)
+                    }
+                    .accessibilityLabel("検索語を消去")
+                }
+                filters
+            }
+            .padding(.leading, 10)
+            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+            if search.hasFilters {
+                HStack {
+                    Text(search.station?.source.name ?? "全局")
+                    Text(search.period.rawValue)
+                    Spacer()
+                    Button("絞り込みを解除") {
+                        search.station = nil
+                        search.period = .all
+                    }
+                    .foregroundStyle(.mint)
+                }
+                .font(.caption).padding(.horizontal, 8)
+            }
+
+            TimelineView(.everyMinute) { context in
+                results(at: context.date)
+            }
+        }
+        .onAppear { if search.isEmpty { typing = true } }
+    }
+
+    private var filters: some View {
+        Menu {
+            Picker("放送局", selection: $search.station) {
+                Text("全局").tag(nil as TokyoStation?)
+                ForEach(TokyoStation.allCases, id: \.self) { station in
+                    Text(station.source.name).tag(Optional(station))
+                }
+            }
+            Picker("時間帯", selection: $search.period) {
+                ForEach(GuideSearch.Period.allCases, id: \.self) { period in
+                    Text(period.rawValue).tag(period)
+                }
+            }
+        } label: {
+            Image(systemName: search.hasFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .foregroundStyle(search.hasFilters ? Color.mint : Color.white)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("放送局・時間帯で絞り込む")
+    }
+
+    private func results(at now: Date) -> some View {
+        let matches = search.results(in: guide.listings, at: now)
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                if guide.loading { ProgressView("番組表を取得中…") }
+                if let error = guide.error { Text(error).foregroundStyle(.orange) }
+                if search.isEmpty {
+                    Text("東京の地デジ8局・これから24時間").font(.subheadline.bold())
+                    Text("スペースで区切ると、すべての語を含む番組を探せます。")
+                    Text("出演者名は番組名や概要、出演者欄などに記載がある場合のみ検索できます。")
+                } else if !StationSchedule.hasData(guide.listings, at: now) {
+                    if !guide.loading { Text("検索できる番組情報がありません。番組表を更新してください。") }
+                } else if matches.isEmpty {
+                    Text("該当する番組がありません").font(.subheadline.bold())
+                    Text("キーワードを短くするか、絞り込み条件を変えてください。")
+                } else {
+                    Text("24時間以内 ・ \(matches.count)件（日本時間）").foregroundStyle(.secondary)
+                    ForEach(matches) { show in
+                        resultRow(show, at: now)
+                        Divider()
+                    }
+                }
+                Link("番組情報の提供元  EPG.pw", destination: URL(string: "https://www.epg.pw/xmltv.html")!)
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .id(search)
+    }
+
+    private func resultRow(_ show: Listing, at now: Date) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                typing = false
+                select(show)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    let day = show.live(at: now) ? "放送中" : GuideTime.dayLabel(show.start, relativeTo: now)
+                    Text("\(day) \(GuideTime.display(show.start))　\(show.station.source.name)")
+                        .font(.caption.bold()).foregroundStyle(.mint)
+                    Text(show.title).font(.subheadline.bold())
+                    if let summary = show.details?.summary, summary != show.title {
+                        Text(summary).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityHint("番組詳細を開きます")
+            if show.start > now { ReminderBell(show: show) }
+        }
     }
 }
 

@@ -129,6 +129,47 @@ struct StationSchedule {
     }
 }
 
+struct GuideSearch: Hashable {
+    enum Period: String, CaseIterable {
+        case all = "24時間"
+        case live = "放送中"
+        case upcoming = "これから"
+    }
+
+    var query = ""
+    var station: TokyoStation?
+    var period: Period = .all
+
+    var hasFilters: Bool { station != nil || period != .all }
+    var isEmpty: Bool { query.allSatisfy(\.isWhitespace) && !hasFilters }
+
+    private static func normalized(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "ja_JP"))
+            .filter { !$0.isWhitespace }
+    }
+
+    func results(in listings: [Listing], at now: Date) -> [Listing] {
+        guard !isEmpty else { return [] }
+        let terms = query.split(whereSeparator: \.isWhitespace).map { Self.normalized(String($0)) }
+        let cutoff = now + 86400
+        return listings.filter { show in
+            guard show.end > now, show.start < cutoff, show.start < show.end,
+                  station == nil || show.station == station else { return false }
+            if period == .live && !show.live(at: now) { return false }
+            if period == .upcoming && show.start <= now { return false }
+            if terms.isEmpty { return true }
+
+            let fields = [show.title, show.details?.subtitle, show.details?.summary].compactMap { $0 }
+                + (show.details?.cast ?? []) + (show.details?.categories ?? [])
+            let searchable = fields.map(Self.normalized)
+            return terms.allSatisfy { term in searchable.contains { $0.contains(term) } }
+        }.sorted {
+            if $0.start == $1.start { return $0.station.rawValue < $1.station.rawValue }
+            return $0.start < $1.start
+        }
+    }
+}
+
 // A shared time axis keeps simultaneous starts aligned across stations. Stretch
 // dense intervals for short programs instead of drawing overlapping tap targets.
 struct GuideGrid {

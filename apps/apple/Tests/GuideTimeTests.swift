@@ -96,9 +96,45 @@ enum GuideTimeTests {
         precondition(GuideGrid([], at: now).columns.allSatisfy { $0.isEmpty })
     }
 
+    private static func checkSearch() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let cutoff = now + 86400
+        let live = Listing(station: .ntv, title: "音楽ＬＩＶＥ", start: now, end: now + 60,
+                           details: .init(subtitle: "春の特集", summary: "東京のホールから中継",
+                                          categories: ["コンサート"], cast: ["山田　太郎"]))
+        let other = Listing(station: .nhk, title: "音楽", start: now, end: now + 60)
+        let last = Listing(station: .mx, title: "音楽", start: cutoff - 1, end: cutoff + 3600)
+        let expired = Listing(station: .nhk, title: "音楽", start: now - 60, end: now)
+        let outside = Listing(station: .tbs, title: "音楽", start: cutoff, end: cutoff + 60)
+        let listings = [last, expired, live, outside, other]
+        var search = GuideSearch()
+        func find(_ query: String) -> [Listing] {
+            search.query = query
+            return search.results(in: listings, at: now)
+        }
+
+        precondition(find("　 ").isEmpty && search.isEmpty)
+        precondition(find("音楽") == [other, live, last])
+        precondition(find(" live　春の特集 中継 ") == [live])
+        precondition(find("山田太郎") == [live] && find("山田 太郎") == [live])
+        precondition(find("ｺﾝｻｰﾄ") == [live])
+        precondition(find("音楽 駅伝").isEmpty && find("LIVE春").isEmpty)
+        search.period = .live
+        precondition(find("") == [other, live])
+        search.station = .ntv
+        precondition(find("音楽") == [live])
+        search.period = .upcoming
+        precondition(find("音楽").isEmpty)
+        search.station = nil
+        precondition(find("") == [last])
+        precondition(search.results(in: listings, at: now + 60) == [last, outside])
+        precondition(search.results(in: [], at: now).isEmpty)
+    }
+
     static func main() throws {
         let startTime = Date(timeIntervalSince1970: 1_800_000_000)
         let show = Listing(station: .tbs, title: "テスト", start: startTime, end: startTime.addingTimeInterval(600))
+        checkSearch()
         try checkGrid()
         checkDetailLabels(show)
         let alerts = show.alerts(at: startTime.addingTimeInterval(-301))
@@ -181,6 +217,6 @@ enum GuideTimeTests {
                 preconditionFailure("Ambiguous schedule accepted")
             } catch GuideError.inconsistentClock {}
         }
-        print("PASS \(TimeZone.current.identifier) — shifted, UTC, JST, midnight, 24-hour schedules, grid, ambiguous timestamps, details, reminders")
+        print("PASS \(TimeZone.current.identifier) — shifted, UTC, JST, midnight, 24-hour schedules, grid, search, ambiguous timestamps, details, reminders")
     }
 }
