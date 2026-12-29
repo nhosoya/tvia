@@ -1568,7 +1568,7 @@ private struct RemotePanel: View {
     @State private var showReminders = false
     private enum Tab { case remote, live, grid, settings }
     @State private var tab = Tab.remote
-    @State private var splitTab: Tab?
+    @State private var gridSplit = false
     @AppStorage("appearance") private var appearance = Appearance.system
     @State private var showDiagnostics = false
     @State private var showVolume = false
@@ -1656,7 +1656,7 @@ private struct RemotePanel: View {
             let showGuide = mode != .remote
             let size = geometry.size
             let fold = division(in: geometry)
-            let full = showGuide && splitTab != mode
+            let full = mode == .live || (mode == .grid && !gridSplit)
             let across = !full && (fold.map { $0.height > $0.width } ?? (size.width >= 680 && size.width > size.height))
             let split = across ? (fold?.minX ?? size.width / 2) : (fold?.minY ?? max(0, size.height - 354))
             let end = across ? (fold?.maxX ?? split) : (fold?.maxY ?? split)
@@ -1675,7 +1675,7 @@ private struct RemotePanel: View {
                             VStack(spacing: 6) {
                                 header
                                 GuidePanel(guide: guide, tv: tv, send: send, grid: mode == .grid,
-                                           active: tab == mode, expanded: full, toggleSize: { splitTab = full ? mode : nil },
+                                           active: tab == mode, expanded: full, toggleSize: { gridSplit.toggle() },
                                            close: { tab = .remote }, openReminders: { showReminders = true })
                             }
                         } else {
@@ -1741,7 +1741,7 @@ private struct RemotePanel: View {
                 .tabItem { Label("設定", systemImage: "gearshape") }
         }
         .preferredColorScheme(appearance.colorScheme)
-        .onChange(of: tab) { _, _ in splitTab = nil }
+        .onChange(of: tab) { _, _ in gridSplit = false }
         .onReceive(Reminders.shared.$destination) { id in
             guard id != nil else { return }
             tab = .remote
@@ -2538,17 +2538,28 @@ private struct GuidePanel: View {
                 }
                 .disabled(guide.loading)
                 .accessibilityLabel("番組表を更新")
-                if let toggleSize {
-                    Button(action: toggleSize) {
-                        Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                            .frame(width: 44, height: 44)
+                if grid {
+                    if let toggleSize {
+                        Button(action: toggleSize) {
+                            Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel(expanded ? "リモコンを表示" : "番組表を全体表示")
                     }
-                    .accessibilityLabel(expanded ? "リモコンを表示" : "番組表を全体表示")
-                }
-                if let close {
-                    Button(action: close) {
-                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                    }.accessibilityLabel("番組一覧を閉じる")
+                    if let close {
+                        Button(action: close) {
+                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                        }.accessibilityLabel("番組一覧を閉じる")
+                    }
+                } else {
+                    Button { send(.terrestrial) } label: {
+                        Label("地デジ", systemImage: "tv")
+                            .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                            .padding(.horizontal, 6)
+                            .frame(minHeight: 44)
+                    }
+                    .disabled(!tv.canSend(.terrestrial))
+                    .accessibilityLabel("地デジに切り替える")
                 }
             }
             if searching {
