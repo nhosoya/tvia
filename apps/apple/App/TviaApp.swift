@@ -27,7 +27,6 @@ struct TviaApp: App {
     var body: some Scene {
         WindowGroup {
             Control()
-                .preferredColorScheme(.dark)
                 #if os(macOS)
                 .frame(minWidth: 360, idealWidth: 410, minHeight: 530, idealHeight: 780)
                 #endif
@@ -39,15 +38,66 @@ struct TviaApp: App {
     }
 }
 
+private enum Appearance: String {
+    case system, light, dark
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
+extension ColorScheme {
+    var tviaBackground: Color {
+        self == .dark ? Color(red: 0.045, green: 0.08, blue: 0.13) : Color(red: 0.96, green: 0.97, blue: 0.99)
+    }
+
+    var tviaAccent: Color {
+        self == .dark ? .mint : Color(red: 0, green: 0.37, blue: 0.34)
+    }
+
+    var tviaOnAccent: Color { self == .dark ? .black : .white }
+    var tviaWarning: Color { self == .dark ? .orange : Color(red: 0.64, green: 0.23, blue: 0) }
+}
+
+private struct SettingsPanel: View {
+    @Binding var appearance: Appearance
+    @Binding var showDiagnostics: Bool
+
+    var body: some View {
+        Form {
+            Section("外観") {
+                Picker("表示モード", selection: $appearance) {
+                    Label("システムに合わせる", systemImage: "circle.lefthalf.filled").tag(Appearance.system)
+                    Label("ライト", systemImage: "sun.max").tag(Appearance.light)
+                    Label("ダーク", systemImage: "moon").tag(Appearance.dark)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            Section("サポート") {
+                Button { showDiagnostics = true } label: {
+                    Label("自己診断", systemImage: "checkmark.seal")
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
 struct Dashboard: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @State private var results = [String:Bool]()
     @State private var busy = false
     @State private var iteration = 0
-    let accent = Color(red:0.27,green:0.90,blue:0.74)
+    private var accent: Color { scheme.tviaAccent }
     var body: some View {
         ZStack {
-            Color(red:0.045,green:0.08,blue:0.13).ignoresSafeArea()
+            scheme.tviaBackground.ignoresSafeArea()
             ScrollView {
                 VStack(alignment:.leading,spacing:20) {
                     HStack {
@@ -62,13 +112,13 @@ struct Dashboard: View {
                         Text("\(results.values.filter{$0}.count) / \(Scenario.allCases.count) 件成功")
                             .font(.system(size:36,weight:.semibold,design:.rounded)).monospacedDigit()
                         ProgressView(value:Double(results.count), total:Double(Scenario.allCases.count)).tint(accent)
-                    }.padding(20).background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:20))
+                    }.padding(20).background(Color.primary.opacity(0.07),in:RoundedRectangle(cornerRadius:20))
                     VStack(spacing:0) {
                         ForEach(Scenario.allCases,id:\.rawValue) { mode in
                             HStack(spacing:12) {
                                 let pass = results[mode.rawValue]
                                 Image(systemName: pass == nil ? "circle" : pass == true ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                    .foregroundStyle(pass == nil ? .gray : pass == true ? accent : .orange)
+                                    .foregroundStyle(pass == nil ? .gray : pass == true ? accent : scheme.tviaWarning)
                                 Text(mode.rawValue).font(.system(size:15,weight:.medium))
                                 Spacer()
                             }.padding(.vertical,13)
@@ -77,13 +127,12 @@ struct Dashboard: View {
                     }
                     Button {iteration += 1} label: {
                         Text(busy ? "検証中…" : "もう一度実行").font(.headline).frame(maxWidth:.infinity).padding(.vertical,13)
-                            .background(accent,in:RoundedRectangle(cornerRadius:13)).foregroundStyle(.black)
+                            .background(accent,in:RoundedRectangle(cornerRadius:13)).foregroundStyle(scheme.tviaOnAccent)
                     }.buttonStyle(.plain).disabled(busy)
                     Text("合成データのみ使用。テレビへの接続はありません。").font(.caption).foregroundStyle(.secondary)
                 }.padding(22).frame(maxWidth:510)
             }
         }
-        .preferredColorScheme(.dark)
         #if os(macOS)
         .frame(width:475,height:720)
         #endif
@@ -1508,6 +1557,7 @@ private struct KeyFrame: ViewModifier {
 }
 
 private struct RemotePanel: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var tv: Television
     let send: (RemoteAction) -> Void
     @State private var panel = Panel.numbers
@@ -1516,10 +1566,10 @@ private struct RemotePanel: View {
     @AppStorage("remoteFavoriteApp") private var favoriteApp = ""
     @StateObject private var guide = GuideStore()
     @State private var showReminders = false
-    private enum GuideMode { case closed, split, full }
-    @State private var guideMode = GuideMode.closed
+    private enum Tab { case remote, split, full, settings }
+    @State private var tab = Tab.remote
+    @AppStorage("appearance") private var appearance = Appearance.system
     @State private var showDiagnostics = false
-    @State private var showSettingsDiagnostics = false
     @State private var showVolume = false
     @State private var showPower = false
     @Environment(\.scenePhase) private var phase
@@ -1589,7 +1639,6 @@ private struct RemotePanel: View {
                     Button("中止") { tv.stopManually() }.frame(minHeight: 44)
                 }
                 connection
-                diagnosticsButton($showSettingsDiagnostics).frame(minHeight: 44)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -1598,18 +1647,12 @@ private struct RemotePanel: View {
         #if os(macOS)
         .frame(width: 380, height: 500)
         #endif
-        .tint(.mint)
+        .tint(scheme.tviaAccent)
     }
 
-    private func diagnosticsButton(_ presented: Binding<Bool>) -> some View {
-        Button { presented.wrappedValue = true } label: {
-            Label("自己診断", systemImage: "checkmark.seal")
-        }
-    }
-
-    private func screen(_ mode: GuideMode) -> some View {
+    private func screen(_ mode: Tab) -> some View {
         GeometryReader { geometry in
-            let showGuide = mode != .closed
+            let showGuide = mode != .remote
             let size = geometry.size
             let fold = division(in: geometry)
             let full = mode == .full
@@ -1631,8 +1674,8 @@ private struct RemotePanel: View {
                             VStack(spacing: 6) {
                                 header
                                 GuidePanel(guide: guide, tv: tv, send: send, expanded: full, toggleSize: {
-                                    guideMode = full ? .split : .full
-                                }, close: { guideMode = .closed }, openReminders: { showReminders = true })
+                                    tab = full ? .split : .full
+                                }, close: { tab = .remote }, openReminders: { showReminders = true })
                             }
                         } else {
                             ScrollView {
@@ -1677,27 +1720,30 @@ private struct RemotePanel: View {
                 }
             }
         }
-        .background(Color(red: 0.045, green: 0.08, blue: 0.13).ignoresSafeArea())
-        .tint(.white)
+        .background(scheme.tviaBackground.ignoresSafeArea())
+        .tint(Color.primary)
     }
 
     var body: some View {
-        TabView(selection: $guideMode) {
-            screen(.closed)
-                .tag(GuideMode.closed)
+        TabView(selection: $tab) {
+            screen(.remote)
+                .tag(Tab.remote)
                 .tabItem { Label("リモコン", systemImage: "tv") }
             screen(.split)
-                .tag(GuideMode.split)
+                .tag(Tab.split)
                 .tabItem { Label("放送中＋操作", systemImage: "rectangle.split.2x1") }
             screen(.full)
-                .tag(GuideMode.full)
+                .tag(Tab.full)
                 .tabItem { Label("放送中一覧", systemImage: "list.bullet.rectangle") }
+            SettingsPanel(appearance: $appearance, showDiagnostics: $showDiagnostics)
+                .tag(Tab.settings)
+                .tabItem { Label("設定", systemImage: "gearshape") }
         }
+        .preferredColorScheme(appearance.colorScheme)
         .onReceive(Reminders.shared.$destination) { id in
             guard id != nil else { return }
-            guideMode = .closed
+            tab = .remote
             showDiagnostics = false
-            showSettingsDiagnostics = false
             showConnection = false
             presentedPanel = nil
             showVolume = false
@@ -1706,10 +1752,7 @@ private struct RemotePanel: View {
         .sheet(isPresented: $showReminders, onDismiss: { Reminders.shared.destination = nil }) {
             ReminderList(tv: tv, send: send)
         }
-        .sheet(isPresented: $showConnection) {
-            connectionSettings
-                .sheet(isPresented: $showSettingsDiagnostics) { Dashboard() }
-        }
+        .sheet(isPresented: $showConnection) { connectionSettings }
         .sheet(isPresented: $showDiagnostics) { Dashboard() }
         .onChange(of: tv.searching) { wasSearching, searching in
             if wasSearching && !searching && !showReminders && phase == .active && !tv.busy && !tv.connected &&
@@ -1775,7 +1818,7 @@ private struct RemotePanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text((tv.connected && tv.message != "接続しました") || tv.failed || tv.searching ? tv.message : "Tvia")
                     .font(.caption).lineLimit(2).minimumScaleFactor(0.8)
-                    .foregroundStyle(tv.failed ? Color.orange : .secondary)
+                    .foregroundStyle(tv.failed ? scheme.tviaWarning : .secondary)
                     .accessibilityIdentifier("remote.status")
                 HStack {
                     if (tv.busy || tv.searching) && !tv.connected {
@@ -1783,7 +1826,7 @@ private struct RemotePanel: View {
                     }
                     Text(state).font(.subheadline.bold())
                 }
-                .foregroundStyle(tv.connected ? Color.white : .secondary)
+                .foregroundStyle(tv.connected ? Color.primary : .secondary)
             }
             Spacer()
             if !tv.connected {
@@ -1799,7 +1842,7 @@ private struct RemotePanel: View {
                 }
                 Button("接続設定") { showConnection = true }
                     .frame(minHeight: 44)
-                    .tint(.mint)
+                    .tint(scheme.tviaAccent)
             }
             if tv.connected {
                 Menu {
@@ -1837,7 +1880,6 @@ private struct RemotePanel: View {
                         Button("HTTPS登録を解除", role: .destructive) { tv.forgetHTTPS() }
                             .disabled(tv.busy)
                     }
-                    diagnosticsButton($showDiagnostics)
                     Button(role: .destructive) { tv.stopManually() } label: {
                         Label("切断", systemImage: "wifi.slash")
                     }
@@ -1946,7 +1988,7 @@ private struct RemotePanel: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
-                .foregroundStyle(.black)
+                .foregroundStyle(scheme.tviaOnAccent)
                 .disabled(tv.host.isEmpty)
                 Button("接続鍵と履歴を削除", role: .destructive) { confirmForget = true }
                     .font(.footnote)
@@ -1974,7 +2016,7 @@ private struct RemotePanel: View {
                 } label: {
                     Text(item.rawValue).font(.subheadline.bold())
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
             }
@@ -2009,7 +2051,7 @@ private struct RemotePanel: View {
             .frame(minHeight: 191, alignment: .top)
         }
         .padding(6)
-        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
     }
 
     private var colorKeys: some View {
@@ -2026,11 +2068,11 @@ private struct RemotePanel: View {
             send(action)
         } label: {
             VStack(spacing: 5) {
-                Text(action.label).font(.subheadline.bold()).foregroundStyle(.white)
+                Text(action.label).font(.subheadline.bold()).foregroundStyle(Color.primary)
                 Capsule().fill(color).frame(width: 32, height: 5)
             }
             .modifier(KeyFrame(height: 44))
-            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+            .background(Color.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2125,7 +2167,7 @@ private struct RemotePanel: View {
         } label: {
             Text("音量指定").font(.footnote.bold()).lineLimit(1).minimumScaleFactor(0.7)
                 .modifier(KeyFrame(height: 52))
-                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
         .disabled(!tv.canSend(.volume(nil)))
@@ -2140,13 +2182,13 @@ private struct RemotePanel: View {
                         Label("リマインド", systemImage: "bell")
                             .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
                             .modifier(KeyFrame(height: 44))
-                            .background(.white.opacity(0.095), in: RoundedRectangle(cornerRadius: 14))
+                            .background(Color.primary.opacity(0.095), in: RoundedRectangle(cornerRadius: 14))
                     }
                     .buttonStyle(.plain)
                     if shortcut >= 0 {
                         Button { send(.volume(shortcut)) } label: {
                             Text("★ \(shortcut)").bold().modifier(KeyFrame(height: 44)).frame(width: 56)
-                                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
                         }
                         .buttonStyle(.plain)
                         .disabled(!tv.canSend(.volume(nil)))
@@ -2211,8 +2253,8 @@ private struct RemotePanel: View {
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .modifier(KeyFrame(height: stacked ? 54 : height))
-            .foregroundStyle(action == .select ? Color.black : .white)
-            .background(.white.opacity(action == .select ? 1 : (primary ? 0.19 : 0.095)),
+            .foregroundStyle(action == .select ? scheme.tviaOnAccent : Color.primary)
+            .background(Color.primary.opacity(action == .select ? 1 : (primary ? 0.19 : 0.095)),
                         in: RoundedRectangle(cornerRadius: action == .select ? 26 : 14))
             .contentShape(Rectangle())
         }
@@ -2258,8 +2300,8 @@ private struct DirectionButton: View {
             Image(systemName: icon)
                 .font(.title3.bold())
                 .modifier(KeyFrame(height: 52))
-                .foregroundStyle(.white)
-                .background(.white.opacity(0.19), in: RoundedRectangle(cornerRadius: 14))
+                .foregroundStyle(Color.primary)
+                .background(Color.primary.opacity(0.19), in: RoundedRectangle(cornerRadius: 14))
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle { pressed in
@@ -2297,7 +2339,11 @@ private struct DirectionButton: View {
         tv.fingerprint = Array(repeating: "AB", count: 16).joined(separator: ":")
         tv.message = "テレビに確認が出たら指紋を照合してください"
     }
-    return RemotePanel(tv: tv, send: { _ in }).preferredColorScheme(.dark)
+    return RemotePanel(tv: tv, send: { _ in })
+}
+
+#Preview("設定") {
+    SettingsPanel(appearance: .constant(.system), showDiagnostics: .constant(false))
 }
 
 #Preview("接続前") { remotePreview() }
@@ -2309,6 +2355,7 @@ private struct DirectionButton: View {
 #Preview("エラー") { remotePreview(failed: true) }
 
 private struct VolumePanel: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var tv: Television
     @Binding var shortcut: Int
     let send: (RemoteAction) -> Void
@@ -2342,7 +2389,7 @@ private struct VolumePanel: View {
                         Text("音量を \(value) にする").bold().frame(maxWidth: .infinity, minHeight: 40)
                     }
                     .buttonStyle(.borderedProminent)
-                    .foregroundStyle(.black)
+                    .foregroundStyle(scheme.tviaOnAccent)
                     Button(shortcut == value ? "ショートカットを削除" : "★ \(value) をリモコンに保存") {
                         shortcut = shortcut == value ? -1 : value
                         dismiss()
@@ -2359,8 +2406,8 @@ private struct VolumePanel: View {
             }
             .padding(22)
         }
-        .tint(.mint)
-        .background(Color(red: 0.045, green: 0.08, blue: 0.13))
+        .tint(scheme.tviaAccent)
+        .background(scheme.tviaBackground)
         #if os(macOS)
         .frame(width: 400, height: 440)
         #endif
@@ -2440,6 +2487,7 @@ private final class GuideSource: NSObject, URLSessionTaskDelegate {
 }
 
 private struct GuidePanel: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
     @ObservedObject var guide: GuideStore
     @ObservedObject var tv: Television
@@ -2474,7 +2522,7 @@ private struct GuidePanel: View {
                             Image(systemName: reminders.shows.isEmpty ? "bell" : "bell.fill")
                             if !reminders.shows.isEmpty { Text(String(reminders.shows.count)).font(.caption) }
                         }
-                        .foregroundStyle(reminders.shows.isEmpty ? Color.white : Color.mint)
+                        .foregroundStyle(reminders.shows.isEmpty ? Color.primary : scheme.tviaAccent)
                         .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityLabel("リマインド一覧、\(reminders.shows.count)件")
@@ -2501,7 +2549,7 @@ private struct GuidePanel: View {
                 GuideSearchView(search: $guide.search, guide: guide) { selectedShow = $0 }
             } else if guide.mode == .grid {
                 if guide.loading { ProgressView("番組表を取得中…") }
-                if let error = guide.error { Text(error).font(.caption).foregroundStyle(.orange) }
+                if let error = guide.error { Text(error).font(.caption).foregroundStyle(scheme.tviaWarning) }
                 if !guide.listings.isEmpty {
                     TimelineView(.everyMinute) { context in
                         ChannelGrid(listings: guide.listings, now: context.date,
@@ -2516,8 +2564,8 @@ private struct GuidePanel: View {
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 6)
-        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
-        .tint(.white)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
+        .tint(Color.primary)
         .buttonStyle(.plain)
         .sheet(item: $selectedShow) { show in
             ProgramDetail(show: show, tv: tv, send: send)
@@ -2570,7 +2618,7 @@ private struct GuidePanel: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 5) {
                 if guide.loading { ProgressView("番組表を取得中…") }
-                if let error = guide.error { Text(error).foregroundStyle(.orange) }
+                if let error = guide.error { Text(error).foregroundStyle(scheme.tviaWarning) }
                 if !tv.adbReady && !tv.deferredADB { Text("ADB接続後に選局できます") }
                 if !guide.listings.isEmpty {
                     TimelineView(.everyMinute) { context in
@@ -2636,7 +2684,7 @@ private struct GuidePanel: View {
             }
         }
         .padding(.horizontal, detail ? 8 : 0)
-        .background(.white.opacity(detail ? 0 : 0.085), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color.primary.opacity(detail ? 0 : 0.085), in: RoundedRectangle(cornerRadius: 14))
     }
 
     @ViewBuilder private func upcomingShows(_ shows: [Listing], at now: Date) -> some View {
@@ -2648,7 +2696,7 @@ private struct GuidePanel: View {
                 ForEach(Array(shows.enumerated()), id: \.offset) { index, show in
                     let day = GuideTime.dayLabel(show.start, relativeTo: now)
                     if index == 0 || day != GuideTime.dayLabel(shows[index - 1].start, relativeTo: now) {
-                        Text(day).bold().foregroundStyle(.mint).padding(.vertical, 4)
+                        Text(day).bold().foregroundStyle(scheme.tviaAccent).padding(.vertical, 4)
                     }
                     HStack(spacing: 0) {
                         Button { selectedShow = show } label: {
@@ -2678,7 +2726,7 @@ private struct GuidePanel: View {
         } label: {
             HStack(spacing: 10) {
                 Text("\(station.rawValue)").font(.headline.monospacedDigit())
-                    .frame(width: 32, height: 32).background(.white.opacity(0.12), in: Circle())
+                    .frame(width: 32, height: 32).background(Color.primary.opacity(0.12), in: Circle())
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
                         Text(station.source.name).bold()
@@ -2704,6 +2752,7 @@ private struct GuidePanel: View {
 }
 
 private struct GuideSearchView: View {
+    @Environment(\.colorScheme) private var scheme
     @Binding var search: GuideSearch
     @ObservedObject var guide: GuideStore
     let select: (Listing) -> Void
@@ -2731,7 +2780,7 @@ private struct GuideSearchView: View {
                 filters
             }
             .padding(.leading, 10)
-            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
             if search.hasFilters {
                 HStack {
                     Text(search.station?.source.name ?? "全局")
@@ -2741,7 +2790,7 @@ private struct GuideSearchView: View {
                         search.station = nil
                         search.period = .all
                     }
-                    .foregroundStyle(.mint)
+                    .foregroundStyle(scheme.tviaAccent)
                 }
                 .font(.caption).padding(.horizontal, 8)
             }
@@ -2768,7 +2817,7 @@ private struct GuideSearchView: View {
             }
         } label: {
             Image(systemName: search.hasFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                .foregroundStyle(search.hasFilters ? Color.mint : Color.white)
+                .foregroundStyle(search.hasFilters ? scheme.tviaAccent : Color.primary)
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel("放送局・時間帯で絞り込む")
@@ -2779,7 +2828,7 @@ private struct GuideSearchView: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
                 if guide.loading { ProgressView("番組表を取得中…") }
-                if let error = guide.error { Text(error).foregroundStyle(.orange) }
+                if let error = guide.error { Text(error).foregroundStyle(scheme.tviaWarning) }
                 if search.isEmpty {
                     Text("東京の地デジ8局・これから24時間").font(.subheadline.bold())
                     Text("スペースで区切ると、すべての語を含む番組を探せます。")
@@ -2816,7 +2865,7 @@ private struct GuideSearchView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     let day = show.live(at: now) ? "放送中" : GuideTime.dayLabel(show.start, relativeTo: now)
                     Text("\(day) \(GuideTime.display(show.start))　\(show.station.source.name)")
-                        .font(.caption.bold()).foregroundStyle(.mint)
+                        .font(.caption.bold()).foregroundStyle(scheme.tviaAccent)
                     Text(show.title).font(.subheadline.bold())
                     if let summary = show.details?.summary, summary != show.title {
                         Text(summary).foregroundStyle(.secondary).lineLimit(2)
@@ -2833,6 +2882,7 @@ private struct GuideSearchView: View {
 }
 
 private struct ChannelGrid: View {
+    @Environment(\.colorScheme) private var scheme
     let listings: [Listing]
     let now: Date
     let saved: Set<String>
@@ -2840,7 +2890,9 @@ private struct ChannelGrid: View {
     @ScaledMetric(relativeTo: .caption) private var minimumHeight: CGFloat = 58
     @ScaledMetric(relativeTo: .caption) private var gutter: CGFloat = 52
     private let heading: CGFloat = 44
-    private let axisColor = Color(red: 0.09, green: 0.14, blue: 0.20)
+    private var axisColor: Color {
+        scheme == .dark ? Color(red: 0.09, green: 0.14, blue: 0.20) : Color(red: 0.87, green: 0.91, blue: 0.95)
+    }
 
     var body: some View {
         let grid = GuideGrid(listings, at: now, minimumHeight: minimumHeight)
@@ -2870,7 +2922,7 @@ private struct ChannelGrid: View {
                         .foregroundStyle(.secondary)
                 }
                 .font(.caption.bold())
-                .foregroundStyle(.mint)
+                .foregroundStyle(scheme.tviaAccent)
                 .padding(.horizontal, 6)
             }
         }
@@ -2887,7 +2939,7 @@ private struct ChannelGrid: View {
                     Color.clear
                         .frame(width: total, height: (next ?? grid.height) - y)
                         .overlay(alignment: .top) {
-                            Rectangle().fill(index == 0 ? Color.mint : Color.white.opacity(0.2))
+                            Rectangle().fill(index == 0 ? scheme.tviaAccent : Color.primary.opacity(0.2))
                                 .frame(height: 1).offset(y: heading)
                         }
                         .id("hour-\(index)")
@@ -2914,7 +2966,7 @@ private struct ChannelGrid: View {
                             .font(.caption2)
                         Text(GuideTime.display(date)).font(.caption.bold().monospacedDigit())
                     }
-                    .foregroundStyle(date == now ? Color.mint : Color.white)
+                    .foregroundStyle(date == now ? scheme.tviaAccent : Color.primary)
                     .frame(width: gutter)
                     .offset(y: heading + grid.positions[date, default: 0] + 4)
                 }
@@ -2954,16 +3006,16 @@ private struct ChannelGrid: View {
                 HStack(spacing: 3) {
                     Text(GuideTime.display(show.start)).monospacedDigit()
                     if !show.hasUsableEnd { Text("終了不明") }
-                    if marked { Image(systemName: "bell.fill").foregroundStyle(.mint) }
+                    if marked { Image(systemName: "bell.fill").foregroundStyle(scheme.tviaAccent) }
                 }
                 .font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                .foregroundStyle(live ? Color.mint : Color.secondary)
+                .foregroundStyle(live ? scheme.tviaAccent : Color.secondary)
                 Text(show.title).font(.caption.weight(.medium))
                     .multilineTextAlignment(.leading).lineLimit(6)
             }
             .padding(5)
             .frame(width: width - 4, height: slot.height - 4, alignment: .topLeading)
-            .background(live ? Color.mint.opacity(0.17) : Color.white.opacity(0.09),
+            .background(live ? scheme.tviaAccent.opacity(0.17) : Color.primary.opacity(0.09),
                         in: RoundedRectangle(cornerRadius: 6))
             .clipped()
             .contentShape(Rectangle())

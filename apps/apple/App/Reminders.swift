@@ -106,6 +106,7 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
 }
 
 struct ReminderBell: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject private var reminders = Reminders.shared
     let show: Listing
 
@@ -116,7 +117,7 @@ struct ReminderBell: View {
         } label: {
             Image(systemName: enabled ? "bell.fill" : "bell")
                 .font(.body)
-                .foregroundStyle(enabled ? Color.mint : Color.secondary)
+                .foregroundStyle(enabled ? scheme.tviaAccent : Color.secondary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -129,6 +130,7 @@ struct ReminderBell: View {
 }
 
 struct ReminderList: View {
+    @Environment(\.colorScheme) private var scheme
     @State private var selectedShow: Listing?
     @ObservedObject private var reminders = Reminders.shared
     @ObservedObject var tv: Television
@@ -149,7 +151,7 @@ struct ReminderList: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if let target {
-                            Text("通知した番組").foregroundStyle(.mint)
+                            Text("通知した番組").foregroundStyle(scheme.tviaAccent)
                             row(target, at: now)
                             Divider()
                         } else if reminders.destination != nil {
@@ -172,7 +174,7 @@ struct ReminderList: View {
             ProgramDetail(show: show, tv: tv, send: send)
         }
         .onChange(of: reminders.destination) { _, _ in selectedShow = nil }
-        .tint(.mint)
+        .tint(scheme.tviaAccent)
         .frame(minWidth: 300, minHeight: 280)
     }
 
@@ -210,6 +212,7 @@ struct ReminderList: View {
 }
 
 struct ProgramDetail: View {
+    @Environment(\.colorScheme) private var scheme
     let show: Listing
     @ObservedObject var tv: Television
     let send: (RemoteAction) -> Void
@@ -229,7 +232,7 @@ struct ProgramDetail: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(show.station.rawValue)  \(show.station.source.name)")
-                            .font(.subheadline.bold()).foregroundStyle(.mint)
+                            .font(.subheadline.bold()).foregroundStyle(scheme.tviaAccent)
                         Text(show.title).font(.title2.bold())
                         if let subtitle = show.details?.subtitle, subtitle != show.title {
                             Text(subtitle).font(.headline)
@@ -267,7 +270,7 @@ struct ProgramDetail: View {
                 .padding()
             }
         }
-        .tint(.mint)
+        .tint(scheme.tviaAccent)
         .frame(minWidth: 300, minHeight: 280)
         .alert("リマインド", isPresented: Binding(get: { reminders.error != nil }, set: {
             if !$0 { reminders.error = nil }
@@ -293,6 +296,7 @@ struct ProgramDetail: View {
                 Label("この番組を観る", systemImage: "tv").frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.borderedProminent)
+            .foregroundStyle(scheme.tviaOnAccent)
             .disabled(!tv.canSend(.tune(show)))
             if !tv.adbReady && !tv.deferredADB {
                 Text("ADB接続後に選局できます").font(.caption)
