@@ -31,9 +31,112 @@ enum GuideTimeTests {
         """.utf8)
     }
 
+    private static func checkDetailLabels(_ show: Listing) {
+        let start = show.start
+        precondition(show.durationLabel == "10分")
+        precondition(show.timingLabel(at: start - 86401) == nil)
+        precondition(show.timingLabel(at: start - 86400) == "開始まで約24時間")
+        precondition(show.timingLabel(at: start - 3601) == "開始まで約1時間1分")
+        precondition(show.timingLabel(at: start - 60) == "開始まで約1分")
+        precondition(show.timingLabel(at: start - 59) == "まもなく開始")
+        precondition(show.remainingLabel(at: start - 1) == nil)
+        precondition(show.timingLabel(at: start) == "放送開始直後 ・ 残り約10分")
+        precondition(show.timingLabel(at: start + 60) == "1分経過 ・ 残り約9分")
+        precondition(show.timingLabel(at: show.end - 1) == "9分経過 ・ 残り約1分")
+        precondition(show.timingLabel(at: show.end) == nil && show.remainingLabel(at: show.end) == nil)
+
+        func slot(_ seconds: TimeInterval) -> Listing {
+            Listing(station: .tbs, title: "番組[字]［再］[字][不明]", start: start, end: start + seconds)
+        }
+        precondition(slot(1).durationLabel == "1分")
+        precondition(slot(18 * 3600 - 1).hasUsableEnd)
+        for seconds: TimeInterval in [18 * 3600, 20 * 3600, 21 * 3600, 86400] {
+            let long = slot(seconds)
+            precondition(long.broadcastTime.contains("終了時刻不明") && long.durationLabel == nil)
+            precondition(long.remainingLabel(at: start) == "終了時刻不明")
+            precondition(long.timingLabel(at: start + 60) == nil)
+            precondition(long.timingLabel(at: start - 1) == "まもなく開始")
+            precondition(long.alerts(at: start - 301).map { $0.date } == [start - 300, start])
+        }
+        for invalid in [slot(0), slot(-1), slot(.infinity)] {
+            precondition(invalid.durationLabel == nil && invalid.timingLabel(at: start) == nil)
+            precondition(invalid.broadcastTime.contains("終了時刻不明"))
+        }
+        precondition(slot(60).symbolLabels == ["字幕", "再放送"])
+        precondition(show.symbolLabels.isEmpty)
+    }
+
+    private static func checkGrid() throws {
+        let now = try Date("2026-12-16T14:59:00Z", strategy: .iso8601)
+        let cutoff = now + 86400
+        func show(_ station: TokyoStation, _ start: Date, _ end: Date) -> Listing {
+            Listing(station: station, title: "テスト", start: start, end: end)
+        }
+        let live = show(.nhk, now - 60, now + 60)
+        let brief = show(.nhk, now + 60, now + 120)
+        let other = show(.ntv, now + 60, now + 3600)
+        let uncertain = show(.mx, now + 3600, now + 21 * 3600)
+        let last = show(.nhk, cutoff - 1, cutoff + 600)
+        let input = [show(.nhk, now - 120, now), live, brief, other,
+                     show(.nhk, now + 61, now + 90), uncertain, last, show(.tbs, cutoff, cutoff + 60)]
+        let grid = GuideGrid(input, at: now, minimumHeight: 60)
+        precondition(grid.columns.count == 8 && grid.columns[1].isEmpty)
+        precondition(grid.columns[0].map { $0.show } == [live, brief, last])
+        precondition(grid.columns[0][0].top == 0)
+        precondition(grid.columns[0][1].top == grid.columns[2][0].top)
+        precondition(grid.columns[0][1].top == grid.columns[0][0].height)
+        precondition(grid.columns[0][2].top + grid.columns[0][2].height == grid.height)
+        precondition(grid.columns[7][0].height == 60 && grid.columns[4].isEmpty)
+        precondition(grid.columns.joined().allSatisfy { $0.height >= 60 })
+        precondition(grid.ticks.count == 25 && grid.ticks[1] == now + 60)
+        precondition(GuideTime.dayLabel(grid.ticks[1], relativeTo: now) == "明日")
+        let next = GuideGrid(input, at: now + 60)
+        precondition(next.ticks.count == 24 && next.columns[0].first?.show == brief)
+        precondition(next.columns[4].count == 1)
+        precondition(GuideGrid([], at: now).columns.allSatisfy { $0.isEmpty })
+    }
+
+    private static func checkSearch() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let cutoff = now + 86400
+        let live = Listing(station: .ntv, title: "音楽ＬＩＶＥ", start: now, end: now + 60,
+                           details: .init(subtitle: "春の特集", summary: "東京のホールから中継",
+                                          categories: ["コンサート"], cast: ["山田　太郎"]))
+        let other = Listing(station: .nhk, title: "音楽", start: now, end: now + 60)
+        let last = Listing(station: .mx, title: "音楽", start: cutoff - 1, end: cutoff + 3600)
+        let expired = Listing(station: .nhk, title: "音楽", start: now - 60, end: now)
+        let outside = Listing(station: .tbs, title: "音楽", start: cutoff, end: cutoff + 60)
+        let listings = [last, expired, live, outside, other]
+        var search = GuideSearch()
+        func find(_ query: String) -> [Listing] {
+            search.query = query
+            return search.results(in: listings, at: now)
+        }
+
+        precondition(find("　 ").isEmpty && search.isEmpty)
+        precondition(find("音楽") == [other, live, last])
+        precondition(find(" live　春の特集 中継 ") == [live])
+        precondition(find("山田太郎") == [live] && find("山田 太郎") == [live])
+        precondition(find("ｺﾝｻｰﾄ") == [live])
+        precondition(find("音楽 駅伝").isEmpty && find("LIVE春").isEmpty)
+        search.period = .live
+        precondition(find("") == [other, live])
+        search.station = .ntv
+        precondition(find("音楽") == [live])
+        search.period = .upcoming
+        precondition(find("音楽").isEmpty)
+        search.station = nil
+        precondition(find("") == [last])
+        precondition(search.results(in: listings, at: now + 60) == [last, outside])
+        precondition(search.results(in: [], at: now).isEmpty)
+    }
+
     static func main() throws {
         let startTime = Date(timeIntervalSince1970: 1_800_000_000)
         let show = Listing(station: .tbs, title: "テスト", start: startTime, end: startTime.addingTimeInterval(600))
+        checkSearch()
+        try checkGrid()
+        checkDetailLabels(show)
         let alerts = show.alerts(at: startTime.addingTimeInterval(-301))
         precondition(alerts.map { $0.date } == [startTime.addingTimeInterval(-300), startTime])
         precondition(alerts[0].id != alerts[1].id)
@@ -114,6 +217,6 @@ enum GuideTimeTests {
                 preconditionFailure("Ambiguous schedule accepted")
             } catch GuideError.inconsistentClock {}
         }
-        print("PASS \(TimeZone.current.identifier) — shifted, UTC, JST, midnight, 24-hour schedules, ambiguous timestamps, details, reminders")
+        print("PASS \(TimeZone.current.identifier) — shifted, UTC, JST, midnight, 24-hour schedules, grid, search, ambiguous timestamps, details, reminders")
     }
 }

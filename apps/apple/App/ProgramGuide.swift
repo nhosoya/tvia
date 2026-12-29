@@ -45,11 +45,58 @@ struct Listing: Equatable, Codable, Sendable, Identifiable {
     let end: Date
     var details: Details? = nil // Older reminders contain only the schedule.
 
+    // Some schedules extend the last slot to the end of the feed (~20 hours).
+    // This is a display heuristic only. Keep the original dates for scheduling.
+    var hasUsableEnd: Bool {
+        let seconds = end.timeIntervalSince(start)
+        return seconds > 0 && seconds < 18 * 3600
+    }
+
+    var durationLabel: String? {
+        guard hasUsableEnd else { return nil }
+        return "\(Int(ceil(end.timeIntervalSince(start) / 60)))分"
+    }
+
+    func remainingLabel(at now: Date) -> String? {
+        guard live(at: now) else { return nil }
+        guard hasUsableEnd else { return "終了時刻不明" }
+        return "残り約\(Int(ceil(end.timeIntervalSince(now) / 60)))分"
+    }
+
+    func timingLabel(at now: Date) -> String? {
+        guard end > start else { return nil }
+        if now < start {
+            let seconds = start.timeIntervalSince(now)
+            guard seconds <= 86400 else { return nil }
+            if seconds < 60 { return "まもなく開始" }
+            let minutes = Int(ceil(seconds / 60))
+            let hours = minutes / 60
+            let time = (hours > 0 ? "\(hours)時間" : "") + (minutes % 60 > 0 ? "\(minutes % 60)分" : "")
+            return "開始まで約\(time)"
+        }
+        guard hasUsableEnd, let remaining = remainingLabel(at: now) else { return nil }
+        let elapsed = Int(now.timeIntervalSince(start) / 60)
+        return elapsed == 0 ? "放送開始直後 ・ \(remaining)" : "\(elapsed)分経過 ・ \(remaining)"
+    }
+
+    // Explain explicit guide symbols only. Never infer credits or genre from prose.
+    var symbolLabels: [String] {
+        let symbols = [
+            ("字", "字幕"), ("解", "解説放送"), ("手", "手話"), ("二", "二か国語"),
+            ("多", "音声多重"), ("吹", "吹き替え"), ("デ", "データ放送"),
+            ("新", "新番組"), ("終", "最終回"), ("再", "再放送"), ("生", "生放送")
+        ]
+        return symbols.compactMap { mark, label in
+            title.contains("[\(mark)]") || title.contains("［\(mark)］") ? label : nil
+        }
+    }
+
     var broadcastTime: String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = GuideTime.tokyo
         let day = start.formatted(Date.VerbatimFormatStyle(
             format: "\(month: .twoDigits)/\(day: .twoDigits)", timeZone: GuideTime.tokyo, calendar: calendar))
+        guard hasUsableEnd else { return "\(day) \(GuideTime.display(start))開始（日本時間）・終了時刻不明" }
         let next = calendar.isDate(start, inSameDayAs: end) ? "" : "翌"
         return "\(day) \(GuideTime.display(start))〜\(next)\(GuideTime.display(end))（日本時間）"
     }
@@ -79,6 +126,113 @@ struct StationSchedule {
         let cutoff = now.addingTimeInterval(24 * 3600)
         live = current
         upcoming = shows.filter { $0.start >= (current?.end ?? now) && $0.start < cutoff }
+    }
+}
+
+struct GuideSearch: Hashable {
+    enum Period: String, CaseIterable {
+        case all = "24時間"
+        case live = "放送中"
+        case upcoming = "これから"
+    }
+
+    var query = ""
+    var station: TokyoStation?
+    var period: Period = .all
+
+    var hasFilters: Bool { station != nil || period != .all }
+    var isEmpty: Bool { query.allSatisfy(\.isWhitespace) && !hasFilters }
+
+    private static func normalized(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "ja_JP"))
+            .filter { !$0.isWhitespace }
+    }
+
+    func results(in listings: [Listing], at now: Date) -> [Listing] {
+        guard !isEmpty else { return [] }
+        let terms = query.split(whereSeparator: \.isWhitespace).map { Self.normalized(String($0)) }
+        let cutoff = now + 86400
+        return listings.filter { show in
+            guard show.end > now, show.start < cutoff, show.start < show.end,
+                  station == nil || show.station == station else { return false }
+            if period == .live && !show.live(at: now) { return false }
+            if period == .upcoming && show.start <= now { return false }
+            if terms.isEmpty { return true }
+
+            let fields = [show.title, show.details?.subtitle, show.details?.summary].compactMap { $0 }
+                + (show.details?.cast ?? []) + (show.details?.categories ?? [])
+            let searchable = fields.map(Self.normalized)
+            return terms.allSatisfy { term in searchable.contains { $0.contains(term) } }
+        }.sorted {
+            if $0.start == $1.start { return $0.station.rawValue < $1.station.rawValue }
+            return $0.start < $1.start
+        }
+    }
+}
+
+// A shared time axis keeps simultaneous starts aligned across stations. Stretch
+// dense intervals for short programs instead of drawing overlapping tap targets.
+struct GuideGrid {
+    struct Slot: Identifiable {
+        let show: Listing
+        let top: CGFloat
+        let height: CGFloat
+        var id: String { show.id }
+    }
+
+    let ticks: [Date]
+    let positions: [Date: CGFloat]
+    let columns: [[Slot]]
+    let height: CGFloat
+
+    init(_ listings: [Listing], at now: Date, minimumHeight: CGFloat = 56) {
+        let cutoff = now + 86400
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = GuideTime.tokyo
+        let hour = calendar.dateInterval(of: .hour, for: now)!.end
+        let marks = [now] + (0..<24).map { hour + Double($0) * 3600 }.filter { $0 < cutoff }
+        ticks = marks
+
+        var boundaries = Set(marks + [cutoff])
+        var constraints: [Date: [Date]] = [:]
+        for (start, end) in zip(marks, marks.dropFirst() + [cutoff]) {
+            constraints[end, default: []].append(start)
+        }
+        let stations = TokyoStation.allCases.map { station -> [Listing] in
+            let schedule = StationSchedule(listings, station: station, at: now)
+            var result: [Listing] = []
+            for show in [schedule.live].compactMap({ $0 }) + schedule.upcoming {
+                let start = max(now, show.start)
+                let end = min(cutoff, show.end)
+                guard end > start, start >= (result.last?.end ?? now) else { continue }
+                boundaries.insert(start)
+                boundaries.insert(end)
+                constraints[end, default: []].append(start)
+                result.append(show)
+            }
+            return result
+        }
+
+        var previous = now
+        var y: CGFloat = 0
+        var offsets: [Date: CGFloat] = [:]
+        for date in boundaries.sorted() {
+            y += CGFloat(date.timeIntervalSince(previous) / 3600) * minimumHeight * 3
+            for start in constraints[date] ?? [] {
+                y = max(y, offsets[start, default: 0] + minimumHeight)
+            }
+            offsets[date] = y
+            previous = date
+        }
+        positions = offsets
+        height = y
+        columns = stations.map { shows in
+            shows.map { show in
+                let top = offsets[max(now, show.start)]!
+                let bottom = offsets[min(cutoff, show.end)]!
+                return Slot(show: show, top: top, height: show.hasUsableEnd ? bottom - top : minimumHeight)
+            }
+        }
     }
 }
 

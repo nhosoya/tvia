@@ -2391,6 +2391,9 @@ private final class GuideSource: NSObject, URLSessionTaskDelegate {
 
 @MainActor private final class GuideStore: ObservableObject {
     var isPreview = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+    enum Mode { case live, grid, search }
+    @Published var mode: Mode = .live
+    @Published var search = GuideSearch()
     @Published var selectedStation: TokyoStation?
     @Published var listings = [Listing]()
     @Published var updated: Date?
@@ -2459,10 +2462,9 @@ private struct GuidePanel: View {
                     }
                     .accessibilityLabel("放送中の一覧に戻る")
                 } else {
-                    Text("放送中").font(.headline)
-                    ViewThatFits {
-                        Text("東京・地デジ").font(.caption).foregroundStyle(.secondary).fixedSize()
-                        Color.clear.frame(width: 0, height: 0)
+                    ViewThatFits(in: .horizontal) {
+                        modePicker(compact: false)
+                        modePicker(compact: true)
                     }
                 }
                 Spacer(minLength: 0)
@@ -2495,32 +2497,22 @@ private struct GuidePanel: View {
                     }.accessibilityLabel("番組一覧を閉じる")
                 }
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 5) {
-                    if guide.loading { ProgressView("番組表を取得中…") }
-                    if let error = guide.error { Text(error).foregroundStyle(.orange) }
-                    if !tv.adbReady && !tv.deferredADB { Text("ADB接続後に選局できます") }
-                    if !guide.listings.isEmpty {
-                        TimelineView(.everyMinute) { context in
-                            if let selectedStation = guide.selectedStation {
-                                row(selectedStation, at: context.date, detail: true)
-                            } else {
-                                VStack(spacing: 5) {
-                                    ForEach(TokyoStation.allCases, id: \.self) { station in
-                                        row(station, at: context.date, detail: false)
-                                    }
-                                }
-                            }
-                        }
+            if guide.mode == .search {
+                GuideSearchView(search: $guide.search, guide: guide) { selectedShow = $0 }
+            } else if guide.mode == .grid {
+                if guide.loading { ProgressView("番組表を取得中…") }
+                if let error = guide.error { Text(error).font(.caption).foregroundStyle(.orange) }
+                if !guide.listings.isEmpty {
+                    TimelineView(.everyMinute) { context in
+                        ChannelGrid(listings: guide.listings, now: context.date,
+                                    saved: Set(reminders.shows.map(\.id))) { selectedShow = $0 }
                     }
-                    if let updated = guide.updated { Text("更新 \(GuideTime.display(updated))（日本時間）") }
-                    Text("番組は変更になる場合があります。東京の標準リモコン番号で選局します。")
-                    Link("番組情報の提供元  EPG.pw", destination: URL(string: "https://www.epg.pw/xmltv.html")!)
+                } else {
+                    Spacer()
                 }
-                .font(.footnote)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                liveList
             }
-            .id(guide.selectedStation)
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 6)
@@ -2554,6 +2546,53 @@ private struct GuidePanel: View {
                 do { try await Task.sleep(for: .seconds(retry ? 300 : 60)) } catch { return }
             }
         }
+    }
+
+    private func modePicker(compact: Bool) -> some View {
+        Picker("番組表示", selection: $guide.mode) {
+            if compact {
+                Image(systemName: "tv").accessibilityLabel("放送中").tag(GuideStore.Mode.live)
+                Image(systemName: "calendar").accessibilityLabel("番組表 β").tag(GuideStore.Mode.grid)
+                Image(systemName: "magnifyingglass").accessibilityLabel("検索").tag(GuideStore.Mode.search)
+            } else {
+                Text("放送中").tag(GuideStore.Mode.live)
+                Text("番組表 β").tag(GuideStore.Mode.grid)
+                Text("検索").tag(GuideStore.Mode.search)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .fixedSize(horizontal: !compact, vertical: true)
+        .frame(maxWidth: compact ? 180 : nil)
+    }
+
+    private var liveList: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 5) {
+                if guide.loading { ProgressView("番組表を取得中…") }
+                if let error = guide.error { Text(error).foregroundStyle(.orange) }
+                if !tv.adbReady && !tv.deferredADB { Text("ADB接続後に選局できます") }
+                if !guide.listings.isEmpty {
+                    TimelineView(.everyMinute) { context in
+                        if let selectedStation = guide.selectedStation {
+                            row(selectedStation, at: context.date, detail: true)
+                        } else {
+                            VStack(spacing: 5) {
+                                ForEach(TokyoStation.allCases, id: \.self) { station in
+                                    row(station, at: context.date, detail: false)
+                                }
+                            }
+                        }
+                    }
+                }
+                if let updated = guide.updated { Text("更新 \(GuideTime.display(updated))（日本時間）") }
+                Text("番組は変更になる場合があります。東京の標準リモコン番号で選局します。")
+                Link("番組情報の提供元  EPG.pw", destination: URL(string: "https://www.epg.pw/xmltv.html")!)
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .id(guide.selectedStation)
     }
 
     private func row(_ station: TokyoStation, at now: Date, detail: Bool) -> some View {
@@ -2644,8 +2683,8 @@ private struct GuidePanel: View {
                     HStack {
                         Text(station.source.name).bold()
                         Spacer()
-                        if let live {
-                            Text("残り \(Int(ceil(live.end.timeIntervalSince(now) / 60)))分")
+                        if let remaining = live?.remainingLabel(at: now) {
+                            Text(remaining)
                                 .monospacedDigit()
                         }
                     }
@@ -2661,6 +2700,277 @@ private struct GuidePanel: View {
         .buttonStyle(.plain)
         .disabled(live == nil || !tv.canSend(.terrestrial))
         .accessibilityHint("現在放送中のチャンネルに切り替えます")
+    }
+}
+
+private struct GuideSearchView: View {
+    @Binding var search: GuideSearch
+    @ObservedObject var guide: GuideStore
+    let select: (Listing) -> Void
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("番組名・キーワード・出演者", text: $search.query)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .focused($typing)
+                    .submitLabel(.search)
+                    .onSubmit { typing = false }
+                if !search.query.isEmpty {
+                    Button {
+                        search.query = ""
+                        typing = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 36, height: 44)
+                    }
+                    .accessibilityLabel("検索語を消去")
+                }
+                filters
+            }
+            .padding(.leading, 10)
+            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+            if search.hasFilters {
+                HStack {
+                    Text(search.station?.source.name ?? "全局")
+                    Text(search.period.rawValue)
+                    Spacer()
+                    Button("絞り込みを解除") {
+                        search.station = nil
+                        search.period = .all
+                    }
+                    .foregroundStyle(.mint)
+                }
+                .font(.caption).padding(.horizontal, 8)
+            }
+
+            TimelineView(.everyMinute) { context in
+                results(at: context.date)
+            }
+        }
+        .onAppear { if search.isEmpty { typing = true } }
+    }
+
+    private var filters: some View {
+        Menu {
+            Picker("放送局", selection: $search.station) {
+                Text("全局").tag(nil as TokyoStation?)
+                ForEach(TokyoStation.allCases, id: \.self) { station in
+                    Text(station.source.name).tag(Optional(station))
+                }
+            }
+            Picker("時間帯", selection: $search.period) {
+                ForEach(GuideSearch.Period.allCases, id: \.self) { period in
+                    Text(period.rawValue).tag(period)
+                }
+            }
+        } label: {
+            Image(systemName: search.hasFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .foregroundStyle(search.hasFilters ? Color.mint : Color.white)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("放送局・時間帯で絞り込む")
+    }
+
+    private func results(at now: Date) -> some View {
+        let matches = search.results(in: guide.listings, at: now)
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                if guide.loading { ProgressView("番組表を取得中…") }
+                if let error = guide.error { Text(error).foregroundStyle(.orange) }
+                if search.isEmpty {
+                    Text("東京の地デジ8局・これから24時間").font(.subheadline.bold())
+                    Text("スペースで区切ると、すべての語を含む番組を探せます。")
+                    Text("出演者名は番組名や概要、出演者欄などに記載がある場合のみ検索できます。")
+                } else if !StationSchedule.hasData(guide.listings, at: now) {
+                    if !guide.loading { Text("検索できる番組情報がありません。番組表を更新してください。") }
+                } else if matches.isEmpty {
+                    Text("該当する番組がありません").font(.subheadline.bold())
+                    Text("キーワードを短くするか、絞り込み条件を変えてください。")
+                } else {
+                    Text("24時間以内 ・ \(matches.count)件（日本時間）").foregroundStyle(.secondary)
+                    ForEach(matches) { show in
+                        resultRow(show, at: now)
+                        Divider()
+                    }
+                }
+                Link("番組情報の提供元  EPG.pw", destination: URL(string: "https://www.epg.pw/xmltv.html")!)
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .id(search)
+    }
+
+    private func resultRow(_ show: Listing, at now: Date) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                typing = false
+                select(show)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    let day = show.live(at: now) ? "放送中" : GuideTime.dayLabel(show.start, relativeTo: now)
+                    Text("\(day) \(GuideTime.display(show.start))　\(show.station.source.name)")
+                        .font(.caption.bold()).foregroundStyle(.mint)
+                    Text(show.title).font(.subheadline.bold())
+                    if let summary = show.details?.summary, summary != show.title {
+                        Text(summary).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityHint("番組詳細を開きます")
+            if show.start > now { ReminderBell(show: show) }
+        }
+    }
+}
+
+private struct ChannelGrid: View {
+    let listings: [Listing]
+    let now: Date
+    let saved: Set<String>
+    let select: (Listing) -> Void
+    @ScaledMetric(relativeTo: .caption) private var minimumHeight: CGFloat = 58
+    @ScaledMetric(relativeTo: .caption) private var gutter: CGFloat = 52
+    private let heading: CGFloat = 44
+    private let axisColor = Color(red: 0.09, green: 0.14, blue: 0.20)
+
+    var body: some View {
+        let grid = GuideGrid(listings, at: now, minimumHeight: minimumHeight)
+        ScrollViewReader { proxy in
+            VStack(spacing: 2) {
+                GeometryReader { area in
+                    let width = max(116, minimumHeight * 1.9, (area.size.width - gutter) / 8)
+                    ScrollView([.horizontal, .vertical]) {
+                        table(grid, width: width)
+                    }
+                    .coordinateSpace(name: "guideGrid")
+                }
+                HStack(spacing: 12) {
+                    Button { proxy.scrollTo("hour-0", anchor: .topLeading) } label: {
+                        Label("今", systemImage: "arrow.up.to.line").frame(minWidth: 44, minHeight: 44)
+                    }
+                    Menu("時刻へ") {
+                        ForEach(grid.ticks.indices, id: \.self) { index in
+                            let date = grid.ticks[index]
+                            Button("\(GuideTime.dayLabel(date, relativeTo: now)) \(GuideTime.display(date))") {
+                                proxy.scrollTo("hour-\(index)", anchor: .topLeading)
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Link("提供元 EPG.pw", destination: URL(string: "https://www.epg.pw/xmltv.html")!)
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption.bold())
+                .foregroundStyle(.mint)
+                .padding(.horizontal, 6)
+            }
+        }
+    }
+
+    private func table(_ grid: GuideGrid, width: CGFloat) -> some View {
+        let total = width * CGFloat(grid.columns.count) + gutter
+        return ZStack(alignment: .topLeading) {
+            // Keep jump targets in layout, one header above each time line.
+            VStack(spacing: 0) {
+                ForEach(grid.ticks.indices, id: \.self) { index in
+                    let y = grid.positions[grid.ticks[index], default: 0]
+                    let next = index + 1 < grid.ticks.count ? grid.positions[grid.ticks[index + 1]] : nil
+                    Color.clear
+                        .frame(width: total, height: (next ?? grid.height) - y)
+                        .overlay(alignment: .top) {
+                            Rectangle().fill(index == 0 ? Color.mint : Color.white.opacity(0.2))
+                                .frame(height: 1).offset(y: heading)
+                        }
+                        .id("hour-\(index)")
+                }
+            }
+            .allowsHitTesting(false)
+            ForEach(grid.columns.indices, id: \.self) { index in
+                let slots = grid.columns[index]
+                let x = gutter + CGFloat(index) * width
+                if slots.isEmpty {
+                    Text("番組情報なし").font(.caption).foregroundStyle(.secondary)
+                        .frame(width: width, height: minimumHeight).offset(x: x, y: heading)
+                }
+                ForEach(slots) { slot in
+                    cell(slot, width: width).offset(x: x, y: heading + slot.top)
+                }
+            }
+            // All layers share a single two-axis scroll view. Pin only the axes.
+            ZStack(alignment: .topLeading) {
+                axisColor
+                ForEach(grid.ticks, id: \.self) { date in
+                    VStack(spacing: 2) {
+                        Text(date == now ? "現在" : GuideTime.dayLabel(date, relativeTo: now))
+                            .font(.caption2)
+                        Text(GuideTime.display(date)).font(.caption.bold().monospacedDigit())
+                    }
+                    .foregroundStyle(date == now ? Color.mint : Color.white)
+                    .frame(width: gutter)
+                    .offset(y: heading + grid.positions[date, default: 0] + 4)
+                }
+            }
+            .frame(width: gutter, height: heading + grid.height)
+            .visualEffect { view, geometry in
+                view.offset(x: -geometry.frame(in: .named("guideGrid")).minX)
+            }
+            HStack(spacing: 0) {
+                ForEach(TokyoStation.allCases, id: \.self) { station in
+                    Text("\(station.rawValue)  \(station.source.name)")
+                        .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(width: width, height: heading)
+                }
+            }
+            .padding(.leading, gutter)
+            .background(axisColor)
+            .visualEffect { view, geometry in
+                view.offset(y: -geometry.frame(in: .named("guideGrid")).minY)
+            }
+            Text("日本時間").font(.caption2).foregroundStyle(.secondary)
+                .frame(width: gutter, height: heading).background(axisColor)
+                .visualEffect { view, geometry in
+                    let origin = geometry.frame(in: .named("guideGrid")).origin
+                    return view.offset(x: -origin.x, y: -origin.y)
+                }
+        }
+        .frame(width: total, height: heading + grid.height, alignment: .topLeading)
+    }
+
+    private func cell(_ slot: GuideGrid.Slot, width: CGFloat) -> some View {
+        let show = slot.show
+        let live = show.live(at: now)
+        let marked = saved.contains(show.id)
+        return Button { select(show) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 3) {
+                    Text(GuideTime.display(show.start)).monospacedDigit()
+                    if !show.hasUsableEnd { Text("終了不明") }
+                    if marked { Image(systemName: "bell.fill").foregroundStyle(.mint) }
+                }
+                .font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundStyle(live ? Color.mint : Color.secondary)
+                Text(show.title).font(.caption.weight(.medium))
+                    .multilineTextAlignment(.leading).lineLimit(6)
+            }
+            .padding(5)
+            .frame(width: width - 4, height: slot.height - 4, alignment: .topLeading)
+            .background(live ? Color.mint.opacity(0.17) : Color.white.opacity(0.09),
+                        in: RoundedRectangle(cornerRadius: 6))
+            .clipped()
+            .contentShape(Rectangle())
+            .padding(2)
+        }
+        .accessibilityLabel("\(show.station.source.name)、\(show.broadcastTime)、\(show.title)\(marked ? "、リマインド登録済み" : "")")
+        .accessibilityHint("番組詳細を開きます")
     }
 }
 
