@@ -13,7 +13,7 @@ Appleアプリは現在、Fire OS 8搭載の **Panasonic VIERA TV-55Z95A**（機
 
 ## Appleアプリ
 
-mainにiOSアプリや共有コアなどの変更が入ると、GitHub ActionsでGo CIとApple CIを実行します。Xcode Cloudへの移行に伴い、GitHubからのTestFlight配布は手動復旧時に限定します。[配布条件・手動復旧・暗号化の申告](apps/apple/README.md#testflight内部テストへの配布ios)を参照してください。
+署名なしの検証は[ビルドとCI](docs/build.md)を参照してください。mainへのpushではGitHub ActionsでCIを実行し、GitHubからの[TestFlight配布](docs/testflight.md)は手動復旧時に限ります。
 
 1. [XcodeでTviaをビルド](apps/apple/README.md#ビルド)します。対象はmacOS 14以降、iOS・iPadOS 17以降です。テレビと端末を同じ信頼できるLANに接続します。
 2. テレビでADBデバッグを有効にします。Bonjourでテレビを検出するか、プライベートIPv4アドレスを入力し、テレビとアプリの指紋を照合してから接続を許可します。**機種確認と状態取得には引き続きADBが必要です。** アプリにADBクライアントを内蔵しているので、iPhoneからはMacを介さずに操作できます。

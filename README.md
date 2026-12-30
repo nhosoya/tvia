@@ -13,6 +13,8 @@ The experimental Apple app currently accepts only the **Panasonic VIERA TV-55Z95
 
 ## Apple remote
 
+See [builds and CI](docs/build.md) for unsigned checks. GitHub Actions runs CI on pushes to main and uses [TestFlight uploads](docs/testflight.md) only for manual recovery.
+
 1. [Build Tvia in Xcode](apps/apple/README.md#ビルド) for macOS 14+, iOS 17+ or iPadOS 17+. Connect the device and TV to the same trusted LAN.
 2. Enable ADB debugging on the TV. Let Tvia find it via Bonjour or enter its private IPv4 address. Compare the ADB fingerprints before approving the connection. **The app still needs ADB** to verify the TV model and read state. It runs its own client, so you can use your phone without a Mac relay.
 3. Choose **… → HTTPSを登録** (Pair over HTTPS) and enter the four-digit PIN shown on the TV. Each device saves its token and the TV certificate fingerprint in Keychain.

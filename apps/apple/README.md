@@ -1,71 +1,15 @@
 # Tvia • Apple向け実機検証版
 
-SwiftUIとGoコアを使用するmacOS・iOS・iPadOS向けの検証用アプリ。開発環境はApple Silicon Mac、Go 1.27.5、Xcode 27.3。最低バージョンはmacOS 14、iOS 17。arm64のみ。
+SwiftUIとGoコアを使用するmacOS・iOS・iPadOS向けの検証用アプリ。開発環境はApple Silicon Mac、[go.mod](../../go.mod) 指定のGo、Xcode 27.3。最低バージョンはmacOS 14、iOS 17。arm64のみ。
 
-アプリ名は Tvia、バンドルIDは `com.nhosoya.tvia`。旧版の FireTV とは別のアプリとしてインストールされ、接続履歴やADB鍵は引き継がない。プロジェクト・ターゲット・共有スキームは `Tvia`。今回の改名で既存のTviaのバンドルID、設定キー、Keychain識別子は変わらない。
+アプリ名は Tvia、バンドルIDは `com.nhosoya.tvia`。旧版の FireTV とは別のアプリとしてインストールされ、接続履歴やADB鍵は引き継がない。プロジェクト・ターゲット・共有スキームは `Tvia`。
 
 ## Apple CIとローカル検証
 
-[Appleワークフロー](../../.github/workflows/apple.yml) はAppleアプリ、Goブリッジ、internal、Goモジュール、ビルドスクリプト、Apple CI設定とActionsロックの変更を含むPRとmainへのpushで実行する。Actions画面からも手動実行できる。Apple CIとTestFlight配布はGitHub Actionsの `xcode-27` ランナーでXcode 27.2（iOS 27.2 SDK）とgo.mod指定のGoを使用する。署名の有無にかかわらず、Releaseアーカイブの `DTSDKName` がiOS 27 SDK以上であることを確認する。
+Apple Silicon Macでリポジトリ直下から `./scripts/check-apple.sh` を実行する。アプリを起動せずに署名なしビルド、iOS Releaseアーカイブ、Swift合成テストを確認できる。
 
-Apple Silicon Macでリポジトリのルートから同じ検証を実行する。Xcodeの場所は `DEVELOPER_DIR` で変更できる。初回はSwiftPMの依存取得にネットワーク接続が必要。
-
-```sh
-./scripts/check-apple.sh
-```
-
-XCFrameworkを再生成し、macOSとiOS Simulator向けのDebugビルドと、配布時と同じ `Tvia` スキームのiOS Releaseアーカイブを署名なしで作成する。アプリは起動しない。macOS上でConnectionTests（自己診断7項目を含む）、GuideTimeTests、HTTPSRemoteTests、RemoteActionTests、VIERATunerTestsを合成データで実行する。実機、署名用チーム、テレビの認証情報は不要。
-
-新しいテストは `Tests/*Tests.swift` に置き、スクリプトの `case` にコンパイル手順を追加する。未登録のテストがあればCIは失敗する。
-
-## Xcode CloudでiOSビルドを試す
-
-初回は手動の **Build** だけを試す。旧mainにはGitHub Actionsの自動配布が残っている。次節の手動復旧専用の変更を改名と一緒に統合し、配布経路を切り替えるまで、Xcode Cloudの配布は有効にしない。
-
-### 改名後のビルド確認
-
-1. 改名を含むブランチで `./scripts/build-apple-core.sh` を実行して `TviaCore.xcframework` を生成し、`apps/apple/Tvia.xcodeproj` を開く。旧プロジェクト配下に未コミットの変更やXcode Cloudのmanifestがある場合は別の作業領域を使い、内容を確認してから移行する。
-2. `codex/xcode-cloud-trial` の `ed2c056` は改名前の構成でビルド済み。既存のワークフローは旧パスと旧スキームを参照している可能性がある。試験用に別ワークフローを用意し、既存のTvia（`com.nhosoya.tvia`）、プロジェクト `apps/apple/Tvia.xcodeproj`、共有スキーム `Tvia`、iOS 27 SDK搭載のXcodeを指定する。
-3. 自動開始条件を外し、アクションは **Build / iOS** だけにする。Archive、TestFlight配布、外部PRからの実行は設定しない。署名用の秘密情報をコピーする必要はない。
-4. 改名後のブランチを手動実行し、ビルドログでGoのバージョン、番組表テストの `PASS`、iOSビルド成功を確認する。既存のワークフローや必須チェックの切り替えは結果を確認してから行う。
-
-### 初回ビルドの範囲
-
-[ci_post_clone.sh](ci_scripts/ci_post_clone.sh) はGoがなければHomebrewで導入し、Goのツールチェーン選択機能で `go.mod` のバージョンに揃える。初回は依存取得のためネットワークが必要。既存の [build-apple-core.sh](../../scripts/build-apple-core.sh) でXCFrameworkを生成し、番組表の合成テストを実行する。アプリは起動しない。
-
-この試験はApple CI全体の代替ではない。配布の切り替え前に、残りのSwiftテスト、Go CIの成功確認、アーカイブ検証、既存のビルド番号との整合、二重配布の防止を別途確認する。
-
-## TestFlight内部テストへの配布（iOS）
-
-### Xcode Cloudへの切り替え
-
-1. 改名ブランチのBuild成功後、[GitHubのワークフロー](../../.github/workflows/testflight.yml) の `fallback_upload` 条件を含めて一度にmainに統合する。改名だけを先にpushすると旧設定で自動配布が始まる。この変更の適用後、mainへのpushではGo CIと[差分](../../scripts/testflight-changes.sh)に応じたApple CIを残し、署名・アップロードをスキップする。
-2. 旧実行の待機・実行中の配布がなく、統合後のmainのSHAで両CIが成功し、GitHubのuploadがスキップされたことを確認する。GitHubとXcode Cloudの間に共通の排他制御はない。
-3. App Store Connectで既存アプリ、チーム、バージョン、処理中のビルドも含めた最新のビルド番号を確認する。Xcode Cloudの次の番号を同じバージョンの既存番号より大きく設定する。旧方式は複数桁の区切り付き番号を使うため、単純に試験ビルドの続きでよいとは限らない。
-4. 配布の承認後、Xcode Cloudに手動起動のiOS Archiveを設定する。配布方法はTestFlight内部テスト専用、配布先は既存の内部テストグループに限定する。対象のmain先端が検証済みSHAと一致することを確認して一度だけ実行し、App Store Connectで処理完了とグループへの割り当てを確認する。自動開始条件は別途検討する。
-
-### GitHub Actionsによる手動復旧
-
-Xcode Cloudでの配布を止めた場合のみ使う。通常の手動実行でも `fallback_upload` は既定でオフになっている。
-
-同じ実行の同じSHAでGo CI（Linux・macOS）とApple CIがすべて成功したら、配布枠を取得してmain先端と再比較する。新しい配布対象の変更があれば署名をスキップする。文書などの差分だけなら、検証済みの元のSHAを手動署名し、iOS Releaseを内部テスト専用でアップロードする。外部テストやApp Store審査への提出は行わない。GitHub側の配布は同時に1件だけ実行し、実行中の配布を後続のpushで中断しない。ビルド番号は枠の取得後にUTC時刻から採番する（2026年初からの10秒単位の通算値を下から2桁ずつ区切り、先頭の数に2を加える）。
-
-1. Actionsで失敗箇所と後続の配布状況を調べる。アップロード開始後ならApp Store ConnectのTvia（`com.nhosoya.tvia`）で受理済みか確認する。処理中・受理済みの場合は重ねて送信しない。
-2. 原因を解消し、配布待ち・実行中のジョブがないこととmainの内容を確認する。**Actions → TestFlight → Run workflow** で `main` を選び、採番予定が既存の番号を上回ることを確認して `fallback_upload` にチェックを入れ、新規実行する。変更の種類を問わず両CIから実行する。古い実行の再試行ではアップロードしない。
-3. App Store Connectで処理状況と内部テストグループへの割り当てを確認する。
-
-### 輸出コンプライアンス
-
-初回の1.0（1.1）は「② 標準暗号・フランス配信なし」で申告し、Apple APIで `usesNonExemptEncryption=false` を確認済み。この条件に基づき[Info.plistの入力](App/Bonjour.plist)に `ITSAppUsesNonExemptEncryption` を真偽値の `false` として明記し、Apple CIでiOS Releaseアーカイブ内の生成済みInfo.plistの型と値を検証する。暗号化の利用方法、依存ライブラリ、配布先（フランスを含む）を変更するときは、mainへのマージ前に申告内容とこの設定を再評価する。
-
-### 署名設定
-
-GitHub Environment `testflight` の変数 `APPLE_TEAM_ID` と次のSecretsを使う。Environmentの配布可能ブランチもmainに限定することを推奨する。
-
-- 署名用の `APPLE_CERTIFICATE_BASE64`（秘密鍵を含むApple DistributionのP12）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_PROFILE_BASE64`（同じチーム・証明書・バンドルID用のApp Store Connectプロファイル）。
-- アップロード用の `ASC_API_KEY_BASE64`（p8）、`ASC_KEY_ID`、`ASC_ISSUER_ID`。
-
-OpenSSL 4で作成したP12はランナー上でmacOSが読み込める形式に一時変換する。署名情報、アーカイブ、配布ログは公開しない。失敗時も秘密値や生ログをPRやIssueに貼らない。
+- [ビルドとCI](../../docs/build.md) — PR・mainの実行条件、Swiftテストの追加、Xcode Cloudでのビルド
+- [TestFlight内部テストへの配布（iOS）](../../docs/testflight.md) — 二重配布の防止、GitHubでの手動復旧、輸出申告と署名設定
 
 ## ビルド
 
@@ -142,28 +86,6 @@ MacでSwiftの検証プログラムからPIN認証後にキーチェーンへ保
 
 iPhoneの検証ビルドでもSwiftUIでPINを入力して登録した。初回は複数の入力が重なり移動先の確認はできなかった。アプリを完全終了して別プロセスで再起動した後、PINなしで認証し、HTTPSで右・左を送信してホーム→映画→ホームの移動を確認した。通常版に上書きした後は起動まで確認した。左右以外のHTTPSキーの効果と、テレビ再起動後のトークンの有効性は未確認。
 
-合成テストはapps/appleで実行する。実機やキーチェーンは使わない。
-
-```sh
-mkdir -p build
-xcrun swiftc -swift-version 6 App/{ProgramGuide,RemoteAction,HTTPSRemote}.swift Tests/HTTPSRemoteTests.swift -o build/HTTPSRemoteTests
-build/HTTPSRemoteTests
-```
-
-## 起動と接続の合成テスト
-
-XCFramework生成後、リポジトリのルートから実行する。専用の一時的な設定と模擬したBonjour、ADB、HTTPSを使い、実機の鍵や接続先は使わない。自己診断7項目も実行する。
-
-```sh
-unset TVIA_TARGET TVIA_HOST TVIA_TEST FIRETV_TARGET FIRETV_HOST FIRETV_TEST TVIA_TIMING
-export TVIA_ADB=/usr/bin/false FIRETV_ADB=/usr/bin/false
-cd apps/apple
-xcodebuild -project Tvia.xcodeproj -scheme Tvia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DD CODE_SIGNING_ALLOWED=NO build
-d=build/DD/Build/Products/Debug
-xcrun swiftc -swift-version 6 -D CONNECTION_TESTS -I "$d" -I "$d/include" -L "$d" -lTviaCore -framework SystemConfiguration -lresolv "$d"/*.o App/*.swift Tests/ConnectionTests.swift -o build/ConnectionTests
-build/ConnectionTests
-```
-
 ## 構成
 
 HTTPSの単一操作は `FTValidateHTTPS` でGoの許可リストと操作計画をSwift側の想定コマンドに照合する。引数の文字列は呼び出し中だけ参照し、戻り値が1のときだけHTTPSで送信する。ADBの接続確認やジョブ作成は行わない。ADB操作は従来どおり `FTStart` からGoの操作計画を実行し、`bridge/apple` の非同期APIを経由してSwift側が要求を受け取る。[TviaApp.swift](App/TviaApp.swift) が許可済みの操作と照合し、登録状態と操作に応じて [HTTPSRemote.swift](App/HTTPSRemote.swift) またはSwiftADBで送信する。制御情報はJSON、データは長さ付きバッファ。ジョブと要求の番号を照合して二重処理を防ぐ。通信中のキャンセルや結果不明時にはキーを自動再送しない。CLIは internal/adbexec を経由して外部adbを利用する。
@@ -201,13 +123,3 @@ HTTPSの単一操作は `FTValidateHTTPS` でGoの許可リストと操作計画
 各局の「次」の行にある「24時間」を押すと、配信元が提供する範囲で、現在から24時間以内に始まる番組を日本時間の「今日」「明日」に分けて表示する。局名の左の矢印で一覧に戻る。テレビ未接続でも予定を閲覧できる。選局できるのは放送中の番組だけで、予定を開いてもテレビには操作を送らない。
 
 左右は方向キーを送り、移動時間は再生アプリによる。十字キーの左上は現在のチャプターの先頭、右上は次のチャプターへ移動する。チャプター移動、1.3倍、30秒送りは押した時点でVIERAの録画プレーヤーが前面のときだけ送信する。「操作」は十字キーと録画操作に加えて四色キーを表示する。色キーはタップで即時送信する。画面によって意味が異なるため、テレビの表示を確認する。「その他」には入力切換、クイック設定、早戻し、再生・一時停止、停止、早送りもある。「選局」の4Kは衛星4K放送。「マイアプリ」は端末内に保存する。音声認識は付属リモコンを使う。
-
-Goコアの生成後、リポジトリのルートから次の手順で数字キー、色キー、アプリ起動などの送信内容を検証できる。ブリッジには合成応答だけを返し、テレビに接続しない。
-
-```sh
-cd apps/apple
-lib=Frameworks/TviaCore.xcframework/macos-arm64
-mkdir -p build
-xcrun swiftc -swift-version 6 -I "$lib/Headers" -L "$lib" -lTviaCore -framework SystemConfiguration -lresolv App/{ProgramGuide,RemoteAction,Probe}.swift Tests/RemoteActionTests.swift -o build/RemoteActionTests
-build/RemoteActionTests
-```

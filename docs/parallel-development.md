@@ -38,14 +38,12 @@ TviaのiPhoneアプリを日常的に使えるリモコンに近づけてくだ�
 実機接続や認証設定変更は行わず、署名なしのビルドと可能なテストを実施してください。区切りごとにローカルコミットし、pushやmainへの統合はせず、結果を報告してください。
 ```
 
-## D. Apple CIと自己診断の自動化
+## D. Apple CIと自己診断の保守
 
 ```text
-TviaのApple向けCIを整備してください。最新のorigin/mainを確認し、専用worktreeで作業してください。新規ブランチ候補は codex/apple-ci です。共有チェックアウトは変更せず、最新のAGENTS.md、.github/workflows、scripts/build-apple-core.sh、apps/apple/README.md、apps/apple/App/Probe.swiftを確認してください。
+TviaのApple CIを点検してください。最新のorigin/mainを確認し、専用worktreeで作業してください。新規ブランチ候補は codex/apple-ci です。AGENTS.mdとdocs/build.mdを読み、.github/workflows、scripts、apps/apple/ci_scriptsと照合してください。
 
-既存のGo CIを維持し、Appleのビルドに影響する変更でXCFramework生成、macOSとiOS Simulator向け署名なしビルド、既存の合成自己診断7項目を自動検証できるようにしてください。失敗時はジョブを失敗させ、ローカルでも同じ検証を再現できる手順を用意してください。Goコアやブリッジの変更も検証対象です。
-
-担当は .github、scripts、自己診断とテスト、必要なXcode設定、apps/apple/README.md です。リモコン画面と共有APIは維持してください。利用可能なrunnerとXcodeの組み合わせを確認し、Goはgo.modに合わせ、Actionsのロックも更新・検証してください。実機、個人の署名情報、実機接続用の環境変数には依存させないでください。
+PRとmainの差分判定、署名なしビルド、Releaseアーカイブ検査、自己診断を含むSwift合成テストに漏れがないか確認してください。再現できた問題に絞って修正し、該当するテストと手順を更新してください。配布条件、署名設定、リモコン画面と共有APIは維持してください。
 
 ローカル検証後にコミットし、push、リモートCIの手動実行、mainへの統合はせず、検証結果とGitHub上で確認が必要な事項を報告してください。
 ```

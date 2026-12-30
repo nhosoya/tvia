@@ -35,6 +35,7 @@ go test ./...
 ```
 
 - 整形は担当ファイルのみ。CLI 互換性は `TestCLIContract`、並行処理・通信の変更は `go test -race ./...` でも確認する。
-- Apple 関連の検証は Cloud では [Apple CI](.github/workflows/apple.yml)、Apple Silicon Mac では `./scripts/check-apple.sh` を使う。XCFramework 生成、署名なしビルド、Swift 合成テストをまとめて行う。
+- 共有コア・ブリッジ・Apple 関連は Apple Silicon Mac で `./scripts/check-apple.sh`、Codex Cloud では [Apple CI](.github/workflows/apple.yml) で検証する。[ビルドとCI](docs/build.md) に変更別の手順、PR と main の起動条件、Xcode Cloud の検証範囲をまとめている。
+- main への push では [TestFlight](.github/workflows/testflight.yml) が CI を呼び出す。検証目的で `fallback_upload` を有効にしない。[配布手順](docs/testflight.md) は配布作業時に参照する。
 - PR 作成後は対象コミットの [Go CI](.github/workflows/ci.yml) と変更対象に応じた Apple CI を確認する。失敗時はログを調べ、修正後に再確認する。未実施・確認不能の検証を明記する。実機確認済みと記録するのは実測した範囲に限る。
 - Actions は原則として最新の安定版を使い、`uses` 変更時は `gh actions-lock` と `gh actions-lock --verify` を実行し、`.github/workflows/actions.lock` もコミットする。
