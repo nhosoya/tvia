@@ -172,7 +172,7 @@ go test ./...
 
 Keep argument parsing and output in `internal/cli`, device operations in `internal/tvia`, and VIERA-specific parsing in `panasonic.go`. Update tests and documentation when changing commands.
 
-[CI](.github/workflows/ci.yml) tests Linux and macOS, builds the CLI and checks its dry-run JSON. Linux also runs `go test -race -cover ./...`. [Dependabot](.github/dependabot.yml) checks Go modules and GitHub Actions weekly. When changing an action, run [gh actions-lock](https://github.com/github/gh-actions-lock) and `gh actions-lock --verify`, then commit the workflow and lockfile together.
+[CI](.github/workflows/ci.yml) tests Linux and macOS, builds the CLI and checks its dry-run JSON. Linux also runs `go test -race -cover ./...`. [Dependabot](.github/dependabot.yml) checks Go modules and GitHub Actions every weekday at 09:00 JST. When changing an action, run [gh actions-lock](https://github.com/github/gh-actions-lock) and `gh actions-lock --verify`, then commit the workflow and lockfile together.
 
 ### Additional documentation in Japanese
 

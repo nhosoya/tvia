@@ -174,7 +174,7 @@ go test ./...
 
 引数と出力は `internal/cli`、機器の操作は `internal/tvia`、VIERA固有の解析は `panasonic.go` にまとめています。コマンドを変更するときはテストとドキュメントも更新してください。
 
-[CI](.github/workflows/ci.yml) はLinuxとmacOSでテスト、ビルド、dry-runのJSON検証を行います。Linuxでは `go test -race -cover ./...` も実行します。[Dependabot](.github/dependabot.yml) は毎週月曜の日本時間9時にGoモジュールとGitHub Actionsの更新を確認します。Actionsを変更したら [gh actions-lock](https://github.com/github/gh-actions-lock) と `gh actions-lock --verify` を実行し、ワークフローとロックファイルをまとめてコミットしてください。
+[CI](.github/workflows/ci.yml) はLinuxとmacOSでテスト、ビルド、dry-runのJSON検証を行います。Linuxでは `go test -race -cover ./...` も実行します。[Dependabot](.github/dependabot.yml) は平日（月〜金）の日本時間9時にGoモジュールとGitHub Actionsの更新を確認します。Actionsを変更したら [gh actions-lock](https://github.com/github/gh-actions-lock) と `gh actions-lock --verify` を実行し、ワークフローとロックファイルをまとめてコミットしてください。
 
 ## 関連ドキュメント
 
