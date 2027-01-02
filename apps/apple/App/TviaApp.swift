@@ -2965,7 +2965,7 @@ private struct ChannelGrid: View {
                     cell(slot, width: width).offset(x: x, y: heading + slot.top)
                 }
             }
-            // All layers share a single two-axis scroll view. Pin only the axes.
+            // All layers share a single two-axis scroll view. Keep the axes above the scrolling labels.
             ZStack(alignment: .topLeading) {
                 axisColor
                 ForEach(grid.ticks, id: \.self) { date in
@@ -3009,6 +3009,8 @@ private struct ChannelGrid: View {
         let show = slot.show
         let live = show.live(at: now)
         let marked = saved.contains(show.id)
+        let inset: CGFloat = 2
+        let headerBottom = heading + inset
         return Button { select(show) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 3) {
@@ -3022,12 +3024,17 @@ private struct ChannelGrid: View {
                     .multilineTextAlignment(.leading).lineLimit(6)
             }
             .padding(5)
-            .frame(width: width - 4, height: slot.height - 4, alignment: .topLeading)
+            .visualEffect { view, geometry in
+                let top = geometry.frame(in: .named("guideGrid")).minY
+                return view.offset(y: slot.labelOffset(hiddenHeight: headerBottom - top,
+                                                       labelHeight: geometry.size.height + 2 * inset))
+            }
+            .frame(width: width - 2 * inset, height: slot.height - 2 * inset, alignment: .topLeading)
             .background(live ? scheme.tviaAccent.opacity(0.17) : Color.primary.opacity(0.09),
                         in: RoundedRectangle(cornerRadius: 6))
             .clipped()
             .contentShape(Rectangle())
-            .padding(2)
+            .padding(inset)
         }
         .accessibilityLabel("\(show.station.source.name)、\(show.broadcastTime)、\(show.title)\(marked ? "、リマインド登録済み" : "")")
         .accessibilityHint("番組詳細を開きます")
