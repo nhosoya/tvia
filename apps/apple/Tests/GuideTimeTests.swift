@@ -88,6 +88,12 @@ enum GuideTimeTests {
         precondition(grid.columns[0][2].top + grid.columns[0][2].height == grid.height)
         precondition(grid.columns[7][0].height == 60 && grid.columns[4].isEmpty)
         precondition(grid.columns.joined().allSatisfy { $0.height >= 60 })
+        let long = GuideGrid.Slot(show: other, top: 60, height: 300)
+        precondition(long.labelOffset(hiddenHeight: -20, labelHeight: 80) == 0)
+        precondition(long.labelOffset(hiddenHeight: 125, labelHeight: 80) == 125)
+        precondition(long.labelOffset(hiddenHeight: 260, labelHeight: 80) == 220)
+        precondition(long.labelOffset(hiddenHeight: 20, labelHeight: 305) == 0)
+
         let midnight = now + 60
         let hours = (0..<24).map { midnight.addingTimeInterval(Double($0) * 3600) }
         precondition(grid.ticks == [now] + hours)

@@ -178,6 +178,10 @@ struct GuideGrid {
         let top: CGFloat
         let height: CGFloat
         var id: String { show.id }
+
+        func labelOffset(hiddenHeight: CGFloat, labelHeight: CGFloat) -> CGFloat {
+            max(0, min(hiddenHeight, height - labelHeight))
+        }
     }
 
     let ticks: [Date]
